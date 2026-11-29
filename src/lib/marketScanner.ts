@@ -1,6 +1,7 @@
 import type { PrivateAuthSession } from "@/lib/privateAuth";
 import { getTradingFunctionTicket } from "@/lib/binanceSync";
 import type { SignalStatus } from "@/lib/marketSignal";
+import { validTradeSettlement, type TradeSettlement } from "@/lib/tradeSettlement";
 
 type Decision = "passed" | "watch" | "filtered" | "none";
 export interface ScanCheck { code: string; passed: boolean | null; value: number | string | null; expected: number | string | null }
@@ -40,6 +41,7 @@ export interface ScanExecution {
   reasonCode?: string; message?: string; clientId?: string; exchangeStatus?: string; exchangeCode?: number;
   executedQty?: string; requestedQty?: string; protection?: "pending" | "active" | "attention" | "closed" | "not_required";
   waitUntil?: number;
+  settlement?: TradeSettlement;
 }
 export type ScanRecord = LegacyScanRecord | DeterministicScanRecord;
 export interface ScanPage { records: ScanRecord[]; from: number; to: number; next: string | null }
@@ -170,6 +172,7 @@ function validExecution(value: unknown): value is ScanExecution {
     matches(value.exchangeStatus, /^[A-Z_]{2,32}$/) && matches(value.protection, /^(pending|active|attention|closed|not_required)$/) &&
     matches(value.executedQty, qty) && matches(value.requestedQty, qty) &&
     (value.waitUntil === undefined ? value.state !== "waiting" && value.state !== "invalidated" : time(value.waitUntil)) &&
+    (value.settlement === undefined || value.protection === "closed" && validTradeSettlement(value.settlement)) &&
     (value.message === undefined || typeof value.message === "string" && value.message.length <= 240) &&
     (value.exchangeCode === undefined || finite(value.exchangeCode) && Number.isSafeInteger(value.exchangeCode) && value.exchangeCode < 0);
 }

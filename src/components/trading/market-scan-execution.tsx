@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchScanExecution, type ScanExecution } from "@/lib/marketScanner";
 import type { PrivateAuthSession } from "@/lib/privateAuth";
+import TradeSettlementPanel from "./trade-settlement";
 
 const states: Record<ScanExecution["state"], string> = {
   waiting: "等待价格进入区间", invalidated: "等待方案已失效",
@@ -48,7 +49,9 @@ export default function MarketScanExecution({ session, analysisId, scanId }: { s
   }, [session, analysisId, scanId, retry]);
   const title = execution === "failed" ? "执行回报读取失败" : execution ? states[execution.state] : "正在读取执行回报…";
   const filled = execution && execution !== "failed" && (execution.state === "filled" || execution.state === "partially_filled");
-  const retryable = execution === "failed" || execution?.state === "waiting" || execution?.state === "unknown" || execution?.state === "unavailable";
+  const retryable = execution === "failed" || execution?.state === "waiting" || execution?.state === "unknown" ||
+    execution?.state === "unavailable" || execution?.settlement?.state === "pending" || execution?.settlement?.state === "unverified";
+  const settlement = execution && execution !== "failed" ? execution.settlement : undefined;
   const message = execution && execution !== "failed" && (
     (execution.exchangeCode ? exchangeReasons[execution.exchangeCode] : undefined) ?? execution.message ??
     (execution.reasonCode ? reasons[execution.reasonCode] : undefined) ??
@@ -69,9 +72,10 @@ export default function MarketScanExecution({ session, analysisId, scanId }: { s
         {execution.protection && <li>保护单 {protectionLabels[execution.protection]}</li>}
         {execution.exchangeStatus && <li>币安状态 {execution.exchangeStatus}</li>}
         {execution.exchangeCode !== undefined && <li>币安错误码 {execution.exchangeCode}</li>}
-        {execution.reasonCode && <li className="break-all">原因码 {execution.reasonCode}</li>}
+        {execution.reasonCode && !settlement && <li className="break-all">原因码 {execution.reasonCode}</li>}
         {execution.clientId && <li className="break-all">客户端订单号 {execution.clientId}</li>}
       </ul>
+      {settlement && <TradeSettlementPanel settlement={settlement} />}
     </>}
   </section>;
 }

@@ -1,5 +1,6 @@
 import type { PrivateAuthSession } from "@/lib/privateAuth";
 import { getTradingFunctionTicket } from "@/lib/binanceSync";
+import { validTradeSettlement, type TradeSettlement } from "@/lib/tradeSettlement";
 
 export type OrderKind = "market" | "limit" | "conditional";
 export const orderKinds: OrderKind[] = ["market", "limit", "conditional"];
@@ -29,6 +30,7 @@ export interface OrderStatus {
   kind?: OrderKind; clientId?: string; exchangeStatus?: string; childStatus?: string; executedQty?: string; avgPrice?: string;
   protection?: { state: "pending" | "active" | "attention" | "closed" | "not_required"; stop: ProtectionOrder; target: ProtectionOrder };
   exchangeCode?: number; reason?: string; entryExpiresAt?: number; lookupUnavailable?: boolean; reconciliationRequired?: boolean;
+  settlement?: TradeSettlement;
 }
 interface ProtectionOrder { price: string; clientId: string; exchangeStatus: string | null }
 const validProtectionOrder = (value: unknown) => record(value) && decimal(value.price) && typeof value.clientId === "string" &&
@@ -99,6 +101,7 @@ export async function fetchOrderStatus(session: PrivateAuthSession, analysisId: 
   if (!record(value) || value.analysisId !== analysisId || !mode(value.mode) ||
     !["not_recorded", "accepted", "rejected", "unknown"].includes(String(value.state)) ||
     (value.entryExpiresAt !== undefined && (value.kind === "market" || !number(value.entryExpiresAt))) ||
+    (value.settlement !== undefined && (!record(value.protection) || value.protection.state !== "closed" || !validTradeSettlement(value.settlement))) ||
     (draft !== undefined && value.protection === undefined) ||
     (value.protection !== undefined && (!record(value.protection) ||
       !["pending", "active", "attention", "closed", "not_required"].includes(String(value.protection.state)) ||
