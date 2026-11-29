@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PrivateAuthSession } from "@/lib/privateAuth";
-import { fetchMarketScans, maxSelectedScans, type DeterministicScanRecord, type LegacyScanRecord, type ScanPage } from "@/lib/marketScanner";
+import { fetchFilteredScanPage, maxSelectedScans, scanTimeRange, type DeterministicScanRecord, type LegacyScanRecord,
+  type ScanTimeFilter, type ScanTimeRange } from "@/lib/marketScanner";
 import MarketScanExport from "./market-scan-export";
+import MarketScanFilter from "./market-scan-filter";
 import { MarketSignalArchiveDetail } from "./market-signal-history";
 
 const date = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
@@ -19,6 +21,11 @@ const checkLabels: Record<string, string> = {
 const display = (value: string | number | null) =>
   value === null ? "—" : typeof value === "number" ? number.format(value) : trends[value] ?? value;
 const cell = "border-t border-white/10 px-3 py-3 align-top";
+const pinned = "sticky left-0 z-10 border-r border-white/10 bg-slate-900";
+const autoCell = `${cell} ${pinned} text-xs leading-5`;
+const autoContent = "w-28 break-words sm:w-44";
+const control = "min-h-9 whitespace-nowrap rounded-md border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40";
+const columns = ["自动分析", "已收盘 K 线时段", "运行时间", "结果", "所用 K 线收盘价", "量比", "4h 趋势", "评估详情", "选入清单"];
 const autoStatuses = { disabled: "未启用", pending: "等待结果", duplicate: "重复信号", daily_limit: "达到当日上限",
   episode: "同轮已分析", reserved_quota: "普通额度用完", busy: "分析服务忙", stale: "信号已过时" };
 const opportunityStatuses = { candidate: "候选机会", watch: "继续观察", none: "暂无机会", expired: "已过期" };
@@ -89,24 +96,29 @@ function DeterministicRow({ row, openAnalysis, selected, selectionFull, toggle }
   const analysisId = row.analysisId;
   const exportId = row.exportAnalysisId;
   return <tr>
-    <td className={cell}>{exportId ? <input type="checkbox" className="size-4 accent-cyan-400"
-      aria-label={`选择 ${date.format(row.candleClosedAt)} 收盘记录`} checked={selected} disabled={!selected && selectionFull}
-      onChange={() => toggle(exportId)} /> : <span className="whitespace-nowrap text-xs text-slate-500">无决策日志</span>}</td>
-    <td className={`${cell} whitespace-nowrap`}><ScanTime value={row.scannedAt} /></td>
+    <td className={autoCell}><div className={autoContent}>
+      {analysisId && row.opportunityStatus ? <button type="button" className="text-left font-medium text-cyan-200 underline-offset-2 hover:underline"
+        onClick={() => openAnalysis(analysisId)}>{opportunityStatuses[row.opportunityStatus]} · 查看分析</button> :
+        <span className={row.status === "no_trigger" ? "text-slate-400" : "text-amber-200"}>
+          {row.status === "daily_limit" ? autoStatuses.daily_limit : row.status === "triggered" ? "已触发 · 暂无归档" : "M1 未触发"}
+        </span>}
+      {row.decisionReason && <>
+        <p className="mt-1 hidden text-amber-200/90 sm:block">{row.decisionReason}</p>
+        <details className="mt-1 text-amber-200/90 sm:hidden">
+          <summary className="cursor-pointer">判定原因</summary>
+          <p className="mt-1">{row.decisionReason}</p>
+        </details>
+      </>}
+    </div></td>
     <td className={`${cell} whitespace-nowrap`}><CandleWindow end={row.candleClosedAt} interval={row.candleInterval ?? "15m"} /></td>
+    <td className={`${cell} whitespace-nowrap`}><ScanTime value={row.scannedAt} /></td>
     <td className={`${cell} whitespace-nowrap ${row.status !== "no_trigger" ? "text-emerald-300" : ""}`}>{label}
       {row.m1 && <span className="ml-1 text-xs text-slate-400">{row.m1.score} 分</span>}
-    </td>
-    <td className={`${cell} min-w-40 text-xs leading-5`}>
-      {analysisId && row.opportunityStatus ? <button type="button" className="text-cyan-200 underline-offset-2 hover:underline"
-        onClick={() => openAnalysis(analysisId)}>{opportunityStatuses[row.opportunityStatus]} · 查看分析</button> :
-        row.status === "daily_limit" ? autoStatuses.daily_limit : row.status === "triggered" ? "暂无关联归档" : "—"}
-      {row.decisionReason && <p className="mt-1 max-w-60 break-words text-amber-200/90">{row.decisionReason}</p>}
     </td>
     <td className={cell}>{display(row.close ?? null)}</td>
     <td className={cell}>{display(row.rvol20 ?? null)}</td>
     <td className={cell}>{display(row.trend4h ?? null)}</td>
-    <td className={`${cell} min-w-48 text-xs leading-5`}>
+    <td className={`${cell} min-w-36 text-xs leading-5`}>
       {row.m1 ? <details>
         <summary className="cursor-pointer text-cyan-200">M1 评估</summary>
         <ul className="mt-1 space-y-1 text-slate-400">
@@ -114,67 +126,78 @@ function DeterministicRow({ row, openAnalysis, selected, selectionFull, toggle }
         </ul>
       </details> : "—"}
     </td>
+    <td className={cell}>{exportId ? <input type="checkbox" className="size-4 accent-cyan-400"
+      aria-label={`选择 ${date.format(row.candleClosedAt)} 收盘记录`} checked={selected} disabled={!selected && selectionFull}
+      onChange={() => toggle(exportId)} /> : <span className="whitespace-nowrap text-xs text-slate-500">无决策日志</span>}</td>
   </tr>;
 }
 
-export default function MarketScannerTable({ session }: { session: PrivateAuthSession }) {
-  const [query, setQuery] = useState<{ before?: string }>({});
-  const [result, setResult] = useState<{ query: typeof query; page?: ScanPage; error?: string }>();
+function ScanHistoryPages({ session, range, selected, toggleSelection }: { session: PrivateAuthSession; range: ScanTimeRange;
+  selected: string[]; toggleSelection: (id: string) => void }) {
+  const [pages, setPages] = useState<Awaited<ReturnType<typeof fetchFilteredScanPage>>[]>([]);
+  const [index, setIndex] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const [error, setError] = useState("");
   const [analysis, setAnalysis] = useState<{ analysisId: string; scanId: string } | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
+  const detail = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!analysis) return;
+    detail.current?.scrollIntoView({ block: "start" });
+    detail.current?.focus({ preventScroll: true });
+  }, [analysis]);
+  const current = pages[index];
+  const cursor = index === 0 ? range.before : pages[index - 1]?.next ?? null;
+  useEffect(() => {
+    if (current || cursor === null) return;
     const controller = new AbortController();
-    fetchMarketScans(session, query.before, controller.signal).then(page => {
-      if (!controller.signal.aborted) setResult({ query, page });
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setResult({ query, error: error instanceof Error ? error.message : "扫描记录读取失败。" });
+    fetchFilteredScanPage(session, range, cursor, controller.signal).then(page => {
+      if (controller.signal.aborted) return;
+      if (index > 0 && page.records.length === 0) {
+        setPages(existing => existing.map((item, i) => i === index - 1 ? { ...item, next: null } : item));
+        setIndex(index - 1);
+      } else {
+        setPages(existing => [...existing.slice(0, index), page]);
+      }
+    }).catch((failure: unknown) => {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "扫描记录读取失败。");
     });
     return () => controller.abort();
-  }, [session, query]);
-  const pending = result?.query !== query;
-  const page = pending ? undefined : result.page;
-  const error = pending ? undefined : result.error;
-  function toggleSelection(id: string) {
-    setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) :
-      ids.length < maxSelectedScans ? [...ids, id] : ids);
+  }, [session, range, cursor, current, index, retry]);
+  const displayIndex = Math.min(index, pages.length - 1);
+  const page = pages[displayIndex];
+  const pending = !current && !error;
+  const hasMore = Boolean(pages.at(-1)?.next);
+  const lastLink = pages.length - (hasMore ? 0 : 1);
+  const firstLink = Math.max(0, Math.min(displayIndex - 1, lastLink - 2));
+  const pageLinks = Array.from({ length: Math.max(0, Math.min(3, lastLink - firstLink + 1)) }, (_, i) => firstLink + i);
+  function go(nextIndex: number) {
+    setError("");
+    setAnalysis(null);
+    setIndex(nextIndex);
+    setRetry(value => value + 1);
   }
-  return <section className="mt-7 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5" aria-label="自动扫描记录">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-semibold text-white">自动扫描记录</h2>
-      <button type="button" className="rounded-lg border border-white/15 px-3 py-2 text-sm text-slate-300 hover:text-white disabled:opacity-50"
-        onClick={() => setQuery({})} disabled={pending}>刷新最新记录</button>
-    </div>
-    <p className="mt-2 text-sm text-slate-400">BTCUSDT · 收盘评估 · 北京时间</p>
-    <MarketScanExport session={session} selected={selected} clear={() => setSelected([])} />
-    {pending && <p role="status" className="mt-4 text-sm text-slate-300">正在读取自动扫描记录…</p>}
-    {error && <p role="alert" className="mt-4 text-sm text-amber-200">{error}</p>}
+
+  return <div aria-busy={pending}>
+    {pending && <p role="status" className="mt-4 text-sm text-slate-300">正在读取第 {index + 1} 页…</p>}
+    {error && <div className="mt-4 flex flex-wrap items-center gap-2">
+      <p role="alert" className="text-sm text-amber-200">{error}</p>
+      <button type="button" className={control} onClick={() => go(index)}>重试第 {index + 1} 页</button>
+    </div>}
     {page && <>
-      <p className="mt-4 text-xs text-slate-400">{date.format(page.from)} 至 {date.format(page.to)}，共 {page.records.length} 条</p>
-      {page.records.length === 0 ? <p className="mt-4 text-sm text-slate-300">此时段暂无扫描记录。</p> :
-        <div className="mt-3 overflow-x-auto">
+      {page.records.length === 0 ? <p className="mt-4 text-sm text-slate-300">所选时段暂无扫描记录。</p> :
+        <div className="mt-4 min-w-0 overflow-x-auto rounded-lg border border-white/10" tabIndex={0} role="region" aria-label="可横向滚动的扫描表格">
           <table className="w-full min-w-[59rem] text-left text-sm text-slate-300" aria-label="BTCUSDT 扫描结果和筛选过程">
-            <thead className="text-xs text-slate-400"><tr>
-              {["选入清单", "运行时间", "已收盘 K 线时段", "结果", "自动分析", "所用 K 线收盘价", "量比", "4h 趋势", "评估详情"].map(label =>
-                <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 font-medium">{label}</th>)}
+            <thead className="bg-slate-900/70 text-xs text-slate-400"><tr>
+              {columns.map((label, i) => <th key={label} scope="col"
+                className={`whitespace-nowrap px-3 py-2 font-medium ${i === 0 ? pinned : ""}`}>{label}</th>)}
             </tr></thead>
             <tbody>{page.records.map(row => row.kind === "deterministic" ?
               <DeterministicRow key={row.id} row={row} openAnalysis={analysisId => setAnalysis({ analysisId, scanId: row.id })}
                 selected={!!row.exportAnalysisId && selected.includes(row.exportAnalysisId)} selectionFull={selected.length >= maxSelectedScans}
                 toggle={toggleSelection} /> :
               <tr key={row.id}>
-              <td className={`${cell} whitespace-nowrap text-xs text-slate-500`}>无决策日志</td>
-              <td className={`${cell} whitespace-nowrap`}><ScanTime value={row.scannedAt} /></td>
-              <td className={`${cell} whitespace-nowrap`}>
-                {row.candleClosedAt === null
-                  ? <><ScanTime value={row.movement?.closedAt ?? null} />{row.movement && <span className="ml-1 text-xs text-slate-400">1m 收盘</span>}</>
-                  : <CandleWindow end={row.candleClosedAt} interval="15m" />}
-              </td>
-              <td className={`${cell} whitespace-nowrap ${row.status === "passed" ? "text-emerald-300" : ""}`}>
-                {row.trigger?.kind === "movement" ? row.trigger.severe ? "严重异动" : "普通异动" :
-                  row.trigger?.kind === "structure" ? "结构事件" : statuses[row.status]}
-              </td>
-              <td className={`${cell} whitespace-nowrap text-xs leading-5`}>
-                {!row.autoAnalysis ? "—" : row.autoAnalysis.status === "completed" ?
+              <td className={autoCell}><div className={autoContent}>
+                {!row.autoAnalysis ? (row.status === "error" ? "扫描失败" : "—") : row.autoAnalysis.status === "completed" ?
                   <button type="button" className="text-cyan-200 underline-offset-2 hover:underline" onClick={() => {
                     if (row.autoAnalysis?.status === "completed") setAnalysis({ analysisId: row.autoAnalysis.analysisId, scanId: row.id });
                   }}>查看分析</button> : row.autoAnalysis.status === "failed" ?
@@ -183,20 +206,79 @@ export default function MarketScannerTable({ session }: { session: PrivateAuthSe
                       <div>{row.autoAnalysis.stage} · {row.autoAnalysis.errorCode}</div>
                       <div className="font-mono whitespace-normal break-all">请求编号 {row.id}</div>
                     </details> : autoStatuses[row.autoAnalysis.status]}
+              </div></td>
+              <td className={`${cell} whitespace-nowrap`}>
+                {row.candleClosedAt === null
+                  ? <><ScanTime value={row.movement?.closedAt ?? null} />{row.movement && <span className="ml-1 text-xs text-slate-400">1m 收盘</span>}</>
+                  : <CandleWindow end={row.candleClosedAt} interval="15m" />}
+              </td>
+              <td className={`${cell} whitespace-nowrap`}><ScanTime value={row.scannedAt} /></td>
+              <td className={`${cell} whitespace-nowrap ${row.status === "passed" ? "text-emerald-300" : ""}`}>
+                {row.trigger?.kind === "movement" ? row.trigger.severe ? "严重异动" : "普通异动" :
+                  row.trigger?.kind === "structure" ? "结构事件" : statuses[row.status]}
               </td>
               <td className={cell}>{row.status === "error" ? "—" : display(row.close)}</td>
               <td className={cell}>{row.status === "error" ? "—" : display(row.rvol20)}</td>
               <td className={cell}>{row.status === "error" || row.trend4h === null ? "—" : trends[row.trend4h]}</td>
-              <td className={`${cell} min-w-48 text-xs leading-5`}><ScanDetails row={row} /></td>
+              <td className={`${cell} min-w-36 text-xs leading-5`}><ScanDetails row={row} /></td>
+              <td className={`${cell} whitespace-nowrap text-xs text-slate-500`}>无决策日志</td>
             </tr>)}</tbody>
           </table>
         </div>}
-      {page.next !== null && <button type="button" className="mt-4 rounded-lg border border-white/15 px-3 py-2 text-sm text-slate-300 hover:text-white"
-        onClick={() => setQuery({ before: page.next ?? undefined })}>查看更早时段</button>}
+      {!!page.records.length && <nav aria-label="扫描记录分页" className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <p aria-live="polite" className="text-xs text-slate-400">第 {displayIndex + 1} 页{!hasMore && ` / 共 ${pages.length} 页`} · 本页 {page.records.length} 条</p>
+        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+          <button type="button" className={control} disabled={displayIndex === 0} onClick={() => go(displayIndex - 1)}>上一页</button>
+          {firstLink > 0 && <>
+            <button type="button" className={control} aria-label="第 1 页" onClick={() => go(0)}>1</button>
+            {firstLink > 1 && <span aria-hidden="true" className="px-1 text-slate-400">…</span>}
+          </>}
+          {pageLinks.map(i => <button key={i} type="button" aria-label={`第 ${i + 1} 页`}
+            aria-current={i === displayIndex ? "page" : undefined}
+            className={`${control} aria-[current=page]:border-cyan-400/50 aria-[current=page]:bg-cyan-400/10 aria-[current=page]:text-cyan-100`}
+            disabled={pending && i === index} onClick={() => go(i)}>{i + 1}</button>)}
+          <button type="button" className={control} disabled={displayIndex >= lastLink || pending}
+            onClick={() => go(displayIndex + 1)}>下一页</button>
+        </div>
+      </nav>}
     </>}
-    {analysis && <div className="mt-5 space-y-4 border-t border-white/10 pt-4">
+    {analysis && <div ref={detail} tabIndex={-1} aria-label="所选扫描的分析详情" role="region"
+      className="mt-5 scroll-mt-24 space-y-4 border-t border-white/10 pt-4">
       <button type="button" onClick={() => setAnalysis(null)} className="text-sm text-slate-300 underline-offset-2 hover:underline">收起分析</button>
       <MarketSignalArchiveDetail key={analysis.analysisId} {...analysis} session={session} />
     </div>}
+  </div>;
+}
+
+export default function MarketScannerTable({ session }: { session: PrivateAuthSession }) {
+  const [query, setQuery] = useState<{ filter: ScanTimeFilter; range: ScanTimeRange; revision: number }>(() => {
+    const filter = { kind: "recent" } as const;
+    return { filter, range: scanTimeRange(filter, Date.now()), revision: 0 };
+  });
+  const [filterError, setFilterError] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  function apply(filter: ScanTimeFilter) {
+    try {
+      const range = scanTimeRange(filter, Date.now());
+      setQuery(previous => ({ filter, range, revision: previous.revision + 1 }));
+      setFilterError("");
+    } catch (error) {
+      setFilterError(error instanceof Error ? error.message : "无法应用此筛选时段。");
+    }
+  }
+  function toggleSelection(id: string) {
+    setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) :
+      ids.length < maxSelectedScans ? [...ids, id] : ids);
+  }
+  return <section className="mt-7 min-w-0 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5" aria-label="自动扫描记录">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-xl font-semibold text-white">自动扫描记录</h2>
+      <button type="button" className={control} onClick={() => apply(query.filter)}>刷新记录</button>
+    </div>
+    <MarketScanFilter selected={query.filter} apply={apply} />
+    {filterError && <p role="alert" className="mt-2 text-xs text-amber-200">{filterError}</p>}
+    <p className="mt-3 text-xs text-slate-400">BTCUSDT · {date.format(query.range.from)} 至 {date.format(query.range.to)}</p>
+    <MarketScanExport session={session} selected={selected} clear={() => setSelected([])} />
+    <ScanHistoryPages key={query.revision} session={session} range={query.range} selected={selected} toggleSelection={toggleSelection} />
   </section>;
 }

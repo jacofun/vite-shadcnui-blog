@@ -45,6 +45,25 @@ export interface ScanExecution {
 }
 export type ScanRecord = LegacyScanRecord | DeterministicScanRecord;
 export interface ScanPage { records: ScanRecord[]; from: number; to: number; next: string | null }
+export type ScanTimeFilter = { kind: "recent" | "today" | "yesterday" } | { kind: "custom"; from: number; to: number };
+export type ScanTimeRange = { from: number; to: number; before?: string };
+type FilteredScanPage = Pick<ScanPage, "records" | "next">;
+const hour = 60 * 60_000;
+const day = 24 * hour;
+const beijingOffset = 8 * hour;
+export const oldestScanTime = (now: number) => Math.floor(now / hour) * hour - 30 * day;
+
+export function scanTimeRange(filter: ScanTimeFilter, now: number): ScanTimeRange {
+  const midnight = Math.floor((now + beijingOffset) / day) * day - beijingOffset;
+  const from = filter.kind === "custom" ? filter.from : filter.kind === "today" ? midnight :
+    filter.kind === "yesterday" ? midnight - day : now - day;
+  const to = filter.kind === "custom" ? Math.min(filter.to, now) : filter.kind === "yesterday" ? midnight - 1 : now;
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < oldestScanTime(now) || from > to) {
+    throw new Error("请选择最近 30 天内有效的起止时间。");
+  }
+  // The timestamp-only cursor excludes rows at that millisecond.
+  return { from, to, before: to < now ? `${to + 1}:` : undefined };
+}
 const period = 900000;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -208,4 +227,21 @@ export async function fetchMarketScans(session: PrivateAuthSession, before: stri
     throw new Error("扫描记录时段无效。");
   }
   return { records, from, to, next };
+}
+
+export async function fetchFilteredScanPage(session: PrivateAuthSession, range: ScanTimeRange,
+  before: string | undefined, signal: AbortSignal): Promise<FilteredScanPage> {
+  let cursor = before ?? range.before;
+  for (;;) {
+    signal.throwIfAborted();
+    const page = await fetchMarketScans(session, cursor, signal);
+    const records = page.records.filter(row => row.time >= range.from && row.time <= range.to);
+    const [timestamp, id] = page.next?.split(":") ?? [];
+    const nextTime = Number(timestamp);
+    const next = nextTime > range.from || (nextTime === range.from && id) ? page.next : null;
+    if (next && cursor && next >= cursor) throw new Error("扫描记录分页顺序无效。");
+    if (records.length || next === null) return { records, next };
+    // The cursor advances by a time window even when the window has no records.
+    cursor = next;
+  }
 }

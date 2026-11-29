@@ -290,7 +290,41 @@ test("executable pending drafts support live and demo with a positive order wait
 const scannerSource = compile(await readFile(new URL("../src/lib/marketScanner.ts", import.meta.url), "utf8"))
   .replace('"@/lib/tradeSettlement"', JSON.stringify(settlementSource))
   .replace('"@/lib/binanceSync"', JSON.stringify(data(ticketSource)));
-const { fetchMarketScans, fetchScanExecution, exportMarketScans, parseBeijingScanTime } = await import(data(scannerSource));
+const { fetchMarketScans, fetchScanExecution, fetchFilteredScanPage, scanTimeRange, exportMarketScans, parseBeijingScanTime } = await import(data(scannerSource));
+
+test("scan filter presets use Beijing midnight and keep the last selected minute inclusive", () => {
+  const now = Date.parse("2026-11-29T01:05:32+08:00");
+  const midnight = Date.parse("2026-11-29T00:00:00+08:00");
+  const day = 86400000;
+  assert.deepEqual(scanTimeRange({ kind: "today" }, now), { from: midnight, to: now, before: undefined });
+  assert.deepEqual(scanTimeRange({ kind: "yesterday" }, now), { from: midnight - day, to: midnight - 1, before: `${midnight}:` });
+  assert.deepEqual(scanTimeRange({ kind: "recent" }, now), { from: now - day, to: now, before: undefined });
+  const end = parseBeijingScanTime("2026-11-28T22:50") + 59999;
+  assert.equal(scanTimeRange({ kind: "custom", from: end - 60000, to: end }, now).before, `${end + 1}:`);
+  assert.throws(() => scanTimeRange({ kind: "custom", from: midnight - 31 * day, to: end }, now), /最近 30 天/);
+});
+
+test("scan filtering skips empty windows and preserves ties at the inclusive lower bound", async t => {
+  const from = Date.parse("2026-11-28T08:00:00+08:00");
+  const to = from + 10 * 3600000;
+  const mid = to - 4 * 3600000;
+  const item = { id: "scan-b", symbol: "BTCUSDT", time: from, scannedAt: from, candleClosedAt: null,
+    rulesVersion: "v1", status: "error", errorCode: "BINANCE_RATE_LIMITED" };
+  const batches = [
+    { from: mid, to: to + 1, records: [], next: `${mid}:` },
+    { from, to: mid, records: [item], next: `${from}:scan-b` },
+    { from: from - 1, to: from, records: [{ ...item, id: "scan-a" }, { ...item, id: "scan-old", time: from - 1, scannedAt: from - 1 }], next: `${from - 1}:` },
+  ];
+  const calls = setup(t, n => response(n % 2 === 1 ? ticket() : batches[n / 2 - 1]));
+  const range = { from, to, before: `${to + 1}:` };
+  const signal = new AbortController().signal;
+  const first = await fetchFilteredScanPage(session, range, undefined, signal);
+  assert.deepEqual(first, { records: [item], next: `${from}:scan-b` });
+  const second = await fetchFilteredScanPage(session, range, first.next, signal);
+  assert.deepEqual(second, { records: [{ ...item, id: "scan-a" }], next: null });
+  assert.deepEqual([calls[1], calls[3], calls[5]].map(call => JSON.parse(call.options.body).before),
+    [range.before, `${mid}:`, `${from}:scan-b`]);
+});
 
 test("scan export uses local Beijing times and accepts only a linked CDN manifest", async t => {
   const exportId = "00000000-0000-0000-0000-000000000002";
