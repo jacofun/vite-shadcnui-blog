@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PrivateAuthSession } from "@/lib/privateAuth";
+import TradeSettlementPanel from "./trade-settlement";
 import {
   fetchOrderStatus, isAnalysisId, isOrderPermit, orderKinds, orderLabels, previewOrders,
   type OrderOption, type OrderPreview, type OrderStatus,
@@ -191,6 +192,7 @@ export default function MarketSignalOrders({ session, analysisId, permit, validU
       {status.clientId && <p>币安客户端订单编号 {status.clientId}</p>}
       {status.exchangeCode !== undefined && <p>币安返回码 {status.exchangeCode}</p>}
       {status.reason && <p>提交检查 {status.reason}</p>}
+      {status.settlement && <TradeSettlementPanel settlement={status.settlement} />}
       {(status.lookupUnavailable || status.reconciliationRequired || status.state === "unknown" || status.state === "not_recorded") &&
         <p className="text-amber-200">如刚提交过，先刷新查单或在币安核对订单和持仓，避免重复操作。</p>}
     </div>}

@@ -21,7 +21,9 @@ const archiveSource = compile(await readFile(new URL("../src/lib/marketSignalHis
   .replace('"@/lib/binanceSync"', JSON.stringify(data(ticketSource)))
   .replace('"@/lib/trading"', JSON.stringify(data(tradingSource)));
 const { getMarketSignal, describeMarketSignalReadError } = await import(data(archiveSource));
+const settlementSource = data(compile(await readFile(new URL("../src/lib/tradeSettlement.ts", import.meta.url), "utf8")));
 const ordersSource = compile(await readFile(new URL("../src/lib/marketSignalOrders.ts", import.meta.url), "utf8"))
+  .replace('"@/lib/tradeSettlement"', JSON.stringify(settlementSource))
   .replace('"@/lib/binanceSync"', JSON.stringify(data(ticketSource)));
 const { createDemoOrderPlan, previewOrders, fetchOrderStatus } = await import(data(ordersSource));
 const session = { csrfToken: "csrf-for-beijing-only" };
@@ -286,6 +288,7 @@ test("executable pending drafts support live and demo with a positive order wait
 });
 
 const scannerSource = compile(await readFile(new URL("../src/lib/marketScanner.ts", import.meta.url), "utf8"))
+  .replace('"@/lib/tradeSettlement"', JSON.stringify(settlementSource))
   .replace('"@/lib/binanceSync"', JSON.stringify(data(ticketSource)));
 const { fetchMarketScans, fetchScanExecution, exportMarketScans, parseBeijingScanTime } = await import(data(scannerSource));
 
@@ -326,6 +329,10 @@ test("scanner reads execution evidence by linked scan and analysis IDs", async t
   payload = { execution: { state: "invalidated", waitUntil, reasonCode: "target_touched" } };
   assert.deepEqual(await read(), payload.execution);
   payload = { execution: { state: "waiting" } };
+  await assert.rejects(read(), /无法读取自动开仓结果/);
+  payload = { execution: { state: "filled", protection: "closed", settlement: { state: "unverified", reason: "ambiguous_exit_fills" } } };
+  assert.deepEqual(await read(), payload.execution);
+  payload = { execution: { ...payload.execution, protection: "active" } };
   await assert.rejects(read(), /无法读取自动开仓结果/);
   status = 400;
   payload = { error: { code: "INVALID_SCAN_CURSOR" } };
