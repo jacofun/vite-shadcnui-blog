@@ -21,11 +21,15 @@ const checkLabels: Record<string, string> = {
 const display = (value: string | number | null) =>
   value === null ? "—" : typeof value === "number" ? number.format(value) : trends[value] ?? value;
 const cell = "border-t border-white/10 px-3 py-3 align-top";
-const pinned = "sticky left-0 z-10 border-r border-white/10 bg-slate-900";
-const autoCell = `${cell} ${pinned} text-xs leading-5`;
+const pinned = "sticky border-r border-white/10";
+const selectionPin = `${pinned} left-0 z-20 w-16 min-w-16 max-w-16 px-2`;
+const analysisPin = `${pinned} left-16 z-10`;
+const selectionCell = `border-t border-white/10 py-3 align-top text-xs leading-5 ${selectionPin}`;
+const autoCell = `${cell} ${analysisPin} text-xs leading-5`;
 const autoContent = "w-28 break-words sm:w-44";
 const control = "min-h-9 whitespace-nowrap rounded-md border border-white/15 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40";
-const columns = ["自动分析", "已收盘 K 线时段", "运行时间", "结果", "所用 K 线收盘价", "量比", "4h 趋势", "评估详情", "选入清单"];
+const columns = ["选入清单", "自动分析", "已收盘 K 线时段", "运行时间", "结果", "所用 K 线收盘价", "量比", "4h 趋势", "评估详情"];
+const unavailable = <span className="text-slate-500">无决策日志</span>;
 const autoStatuses = { disabled: "未启用", pending: "等待结果", duplicate: "重复信号", daily_limit: "达到当日上限",
   episode: "同轮已分析", reserved_quota: "普通额度用完", busy: "分析服务忙", stale: "信号已过时" };
 const opportunityStatuses = { candidate: "候选机会", watch: "继续观察", none: "暂无机会", expired: "已过期" };
@@ -95,8 +99,22 @@ function DeterministicRow({ row, openAnalysis, selected, selectionFull, toggle }
   const label = row.status === "no_trigger" ? "M1 未触发" : "M1 已触发";
   const analysisId = row.analysisId;
   const exportId = row.exportAnalysisId;
-  return <tr>
-    <td className={autoCell}><div className={autoContent}>
+  const canSelect = exportId && (selected || !selectionFull);
+  const pinnedBackground = selected ? "bg-cyan-950" : "bg-slate-900";
+  return <tr className={`${canSelect ? "cursor-pointer" : ""} ${selected ? "bg-cyan-950/65" : canSelect ? "hover:bg-white/[0.04]" : ""}`}
+    onClick={canSelect ? event => {
+      if (event.target instanceof Element && event.target.closest("a, button, summary")) return;
+      const text = window.getSelection();
+      if (text?.type === "Range" && event.currentTarget.contains(text.anchorNode)) return;
+      toggle(exportId);
+    } : undefined}>
+    <td className={`${selectionCell} ${pinnedBackground}`}>
+      {exportId ? <button type="button" className={`rounded px-1 font-medium focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40
+        ${selected ? "text-cyan-100" : "text-cyan-300 hover:underline"}`}
+        aria-label={`选择 ${date.format(row.candleClosedAt)} 收盘记录`} aria-pressed={selected} disabled={!canSelect}
+        onClick={() => toggle(exportId)}>{selected ? "已选" : "选入"}</button> : unavailable}
+    </td>
+    <td className={`${autoCell} ${pinnedBackground}`}><div className={autoContent}>
       {analysisId && row.opportunityStatus ? <button type="button" className="text-left font-medium text-cyan-200 underline-offset-2 hover:underline"
         onClick={() => openAnalysis(analysisId)}>{opportunityStatuses[row.opportunityStatus]} · 查看分析</button> :
         <span className={row.status === "no_trigger" ? "text-slate-400" : "text-amber-200"}>
@@ -126,9 +144,6 @@ function DeterministicRow({ row, openAnalysis, selected, selectionFull, toggle }
         </ul>
       </details> : "—"}
     </td>
-    <td className={cell}>{exportId ? <input type="checkbox" className="size-4 accent-cyan-400"
-      aria-label={`选择 ${date.format(row.candleClosedAt)} 收盘记录`} checked={selected} disabled={!selected && selectionFull}
-      onChange={() => toggle(exportId)} /> : <span className="whitespace-nowrap text-xs text-slate-500">无决策日志</span>}</td>
   </tr>;
 }
 
@@ -176,6 +191,29 @@ function ScanHistoryPages({ session, range, selected, toggleSelection }: { sessi
     setIndex(nextIndex);
     setRetry(value => value + 1);
   }
+  function pagination(position: "top" | "bottom") {
+    if (!page?.records.length) return null;
+    const top = position === "top";
+    return <nav aria-label={top ? "扫描记录上方分页" : "扫描记录下方分页"}
+      className={`mt-4 flex flex-wrap items-center gap-2 ${top ? "justify-start" : "justify-between"}`}>
+      <p aria-live={top ? "polite" : undefined} className={`text-xs text-slate-400 ${top ? "order-1" : ""}`}>
+        第 {displayIndex + 1} 页{!hasMore && ` / 共 ${pages.length} 页`} · 本页 {page.records.length} 条
+      </p>
+      <div className={`flex flex-wrap items-center gap-1 sm:gap-2 ${top ? "" : "ml-auto"}`}>
+        <button type="button" className={control} disabled={displayIndex === 0} onClick={() => go(displayIndex - 1)}>上一页</button>
+        {firstLink > 0 && <>
+          <button type="button" className={control} aria-label="第 1 页" onClick={() => go(0)}>1</button>
+          {firstLink > 1 && <span aria-hidden="true" className="px-1 text-slate-400">…</span>}
+        </>}
+        {pageLinks.map(i => <button key={i} type="button" aria-label={`第 ${i + 1} 页`}
+          aria-current={i === displayIndex ? "page" : undefined}
+          className={`${control} aria-[current=page]:border-cyan-400/50 aria-[current=page]:bg-cyan-400/10 aria-[current=page]:text-cyan-100`}
+          disabled={pending && i === index} onClick={() => go(i)}>{i + 1}</button>)}
+        <button type="button" className={control} disabled={displayIndex >= lastLink || pending}
+          onClick={() => go(displayIndex + 1)}>下一页</button>
+      </div>
+    </nav>;
+  }
 
   return <div aria-busy={pending}>
     {pending && <p role="status" className="mt-4 text-sm text-slate-300">正在读取第 {index + 1} 页…</p>}
@@ -184,19 +222,22 @@ function ScanHistoryPages({ session, range, selected, toggleSelection }: { sessi
       <button type="button" className={control} onClick={() => go(index)}>重试第 {index + 1} 页</button>
     </div>}
     {page && <>
+      {pagination("top")}
       {page.records.length === 0 ? <p className="mt-4 text-sm text-slate-300">所选时段暂无扫描记录。</p> :
-        <div className="mt-4 min-w-0 overflow-x-auto rounded-lg border border-white/10" tabIndex={0} role="region" aria-label="可横向滚动的扫描表格">
+        <div className="mt-2 min-w-0 overflow-x-auto rounded-lg border border-white/10" tabIndex={0} role="region" aria-label="可横向滚动的扫描表格">
           <table className="w-full min-w-[59rem] text-left text-sm text-slate-300" aria-label="BTCUSDT 扫描结果和筛选过程">
             <thead className="bg-slate-900/70 text-xs text-slate-400"><tr>
               {columns.map((label, i) => <th key={label} scope="col"
-                className={`whitespace-nowrap px-3 py-2 font-medium ${i === 0 ? pinned : ""}`}>{label}</th>)}
+                className={`whitespace-nowrap py-2 font-medium ${i === 0 ? `${selectionPin} bg-slate-900` :
+                  i === 1 ? `${analysisPin} bg-slate-900 px-3` : "px-3"}`}>{label}</th>)}
             </tr></thead>
             <tbody>{page.records.map(row => row.kind === "deterministic" ?
               <DeterministicRow key={row.id} row={row} openAnalysis={analysisId => setAnalysis({ analysisId, scanId: row.id })}
                 selected={!!row.exportAnalysisId && selected.includes(row.exportAnalysisId)} selectionFull={selected.length >= maxSelectedScans}
                 toggle={toggleSelection} /> :
               <tr key={row.id}>
-              <td className={autoCell}><div className={autoContent}>
+              <td className={`${selectionCell} bg-slate-900`}>{unavailable}</td>
+              <td className={`${autoCell} bg-slate-900`}><div className={autoContent}>
                 {!row.autoAnalysis ? (row.status === "error" ? "扫描失败" : "—") : row.autoAnalysis.status === "completed" ?
                   <button type="button" className="text-cyan-200 underline-offset-2 hover:underline" onClick={() => {
                     if (row.autoAnalysis?.status === "completed") setAnalysis({ analysisId: row.autoAnalysis.analysisId, scanId: row.id });
@@ -221,26 +262,10 @@ function ScanHistoryPages({ session, range, selected, toggleSelection }: { sessi
               <td className={cell}>{row.status === "error" ? "—" : display(row.rvol20)}</td>
               <td className={cell}>{row.status === "error" || row.trend4h === null ? "—" : trends[row.trend4h]}</td>
               <td className={`${cell} min-w-36 text-xs leading-5`}><ScanDetails row={row} /></td>
-              <td className={`${cell} whitespace-nowrap text-xs text-slate-500`}>无决策日志</td>
             </tr>)}</tbody>
           </table>
         </div>}
-      {!!page.records.length && <nav aria-label="扫描记录分页" className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <p aria-live="polite" className="text-xs text-slate-400">第 {displayIndex + 1} 页{!hasMore && ` / 共 ${pages.length} 页`} · 本页 {page.records.length} 条</p>
-        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-          <button type="button" className={control} disabled={displayIndex === 0} onClick={() => go(displayIndex - 1)}>上一页</button>
-          {firstLink > 0 && <>
-            <button type="button" className={control} aria-label="第 1 页" onClick={() => go(0)}>1</button>
-            {firstLink > 1 && <span aria-hidden="true" className="px-1 text-slate-400">…</span>}
-          </>}
-          {pageLinks.map(i => <button key={i} type="button" aria-label={`第 ${i + 1} 页`}
-            aria-current={i === displayIndex ? "page" : undefined}
-            className={`${control} aria-[current=page]:border-cyan-400/50 aria-[current=page]:bg-cyan-400/10 aria-[current=page]:text-cyan-100`}
-            disabled={pending && i === index} onClick={() => go(i)}>{i + 1}</button>)}
-          <button type="button" className={control} disabled={displayIndex >= lastLink || pending}
-            onClick={() => go(displayIndex + 1)}>下一页</button>
-        </div>
-      </nav>}
+      {pagination("bottom")}
     </>}
     {analysis && <div ref={detail} tabIndex={-1} aria-label="所选扫描的分析详情" role="region"
       className="mt-5 scroll-mt-24 space-y-4 border-t border-white/10 pt-4">
