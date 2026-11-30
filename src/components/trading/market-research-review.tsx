@@ -9,12 +9,14 @@ const reasons: Record<string, string> = {
   RECORD_MISSING: "无法读取原始研究记录",
   DATA_GAP: "观察窗口内的分钟 K 线缺失或不连续",
   INVALID_MARKET_DATA: "币安返回的标记价格数据不完整",
+  INVALID_RESEARCH_TARGET: "原分析的目标价或区域无效",
   MARKET_RATE_LIMITED: "币安行情接口持续限流",
   MARKET_HTTP_ERROR: "币安行情接口持续返回错误",
   MARKET_TIMEOUT: "币安行情接口持续超时",
 };
 
-export default function MarketResearchReview({ reviews, preferred }: { reviews: SignalReview[]; preferred: ResearchHours }) {
+export default function MarketResearchReview({ reviews, preferred, swing = false }:
+  { reviews: SignalReview[]; preferred: ResearchHours; swing?: boolean }) {
   const [windowHours, setWindowHours] = useState(preferred);
   const review = reviews.find(item => item.hours === windowHours);
   if (!review) return null;
@@ -40,11 +42,13 @@ export default function MarketResearchReview({ reviews, preferred }: { reviews: 
         ].map(([label, value]) => <div key={label}><dt className="text-slate-400">{label}</dt><dd className="mt-1 break-words font-semibold tabular-nums text-slate-100">{value}</dd></div>)}
       </dl>
       {review.targets.length > 0 && <ul className="space-y-1 text-xs leading-6 text-slate-300">
-        {review.targets.map((target, i) => <li key={`${target.zoneId}-${i}`}>目标 {i + 1} · {researchPrice(target.lower)} – {researchPrice(target.upper)} ·
+        {review.targets.map((target, i) => <li key={`${target.zoneId}-${i}`}>目标 {i + 1} · {researchPrice(target.lower)}{(!swing || target.zoneId !== "atr-target") && ` – ${researchPrice(target.upper)}`} ·
           {target.firstTouchMinute === null ? " 未触达" : ` 首次触达所在分钟 ${formatSignalDate(target.firstTouchMinute)}`}</li>)}
       </ul>}
       <Suspense fallback={<p role="status" className="text-xs text-slate-400">正在加载后续行情…</p>}><MarketReviewChart review={review} /></Suspense>
-      <p className="text-xs leading-6 text-slate-500">目标按区域触达记录，MFE 和 MAE 相对研究参考价计算。入场触发条件仍由人工确认。</p>
+      <p className="text-xs leading-6 text-slate-500">{swing ?
+        "按标记价判断目标价是否触及，MFE 和 MAE 相对研究参考价计算。实际成交以执行回报为准。" :
+        "目标按区域触达记录，MFE 和 MAE 相对研究参考价计算。入场触发条件仍由人工确认。"}</p>
     </>}
   </section>;
 }

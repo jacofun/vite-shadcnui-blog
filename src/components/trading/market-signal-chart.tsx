@@ -127,8 +127,11 @@ export function MarketReviewChart({ review }: { review: Extract<SignalReview, { 
       upColor: colors.up, downColor: colors.down, borderVisible: false, wickUpColor: colors.up, wickDownColor: colors.down,
       lastValueVisible: false, priceLineVisible: false, priceFormat: { type: "price", precision, minMove: 10 ** -precision },
     });
-    mountBands(chart, price, review.targets.map(target => ({ lower: target.lower, upper: target.upper, color: "rgba(167, 139, 250, .14)" })));
+    const atrTarget = review.targets.find(target => target.zoneId === "atr-target");
+    mountBands(chart, price, review.targets.filter(target => target !== atrTarget)
+      .map(target => ({ lower: target.lower, upper: target.upper, color: "rgba(167, 139, 250, .14)" })));
     price.setData(review.candles.map(([ms, open, high, low, close]) => ({ time: (ms / 1000) as UTCTimestamp, open, high, low, close })));
+    if (atrTarget) price.createPriceLine({ price: atrTarget.lower, title: "目标价", color: colors.target, lineStyle: LineStyle.Dashed, lineWidth: 1 });
     price.createPriceLine({ price: review.referencePrice, title: "研究参考价", color: colors.mark, lineStyle: LineStyle.Dashed, lineWidth: 1 });
     chart.timeScale().fitContent();
     return () => chart.remove();

@@ -1,4 +1,4 @@
-import { REVIEW_WINDOWS, SYMBOL, UUID } from "./market-research-contract.js";
+import { frozenSwingDecision, REVIEW_WINDOWS, SYMBOL, UUID } from "./market-research-contract.js";
 
 export const MINUTE = 60_000;
 const GRACE = 2 * MINUTE;
@@ -6,7 +6,8 @@ const RETRY_MINUTES = [5, 15, 60, 240];
 const PAGE_SIZE = 8;
 const MAX_JOBS = 24;
 const MAX_BYTES = 512 * 1024;
-const TERMINAL_CODES = new Set(["STALE_REFERENCE", "RECORD_MISSING", "DATA_GAP", "INVALID_MARKET_DATA", "MARKET_RATE_LIMITED", "MARKET_HTTP_ERROR", "MARKET_TIMEOUT"]);
+const TERMINAL_CODES = new Set(["STALE_REFERENCE", "RECORD_MISSING", "DATA_GAP", "INVALID_MARKET_DATA", "INVALID_RESEARCH_TARGET",
+  "MARKET_RATE_LIMITED", "MARKET_HTTP_ERROR", "MARKET_TIMEOUT"]);
 const reviewError = code => Object.assign(new Error(code), { code });
 const stamp = value => String(value).padStart(13, "0");
 
@@ -130,8 +131,18 @@ export function evaluateSignal(result, hours, candles) {
   const up = (high / review.referencePrice - 1) * 100;
   const down = (1 - low / review.referencePrice) * 100;
   const zones = new Map(result.research.priceZones.map(zone => [zone.id, zone]));
+  const swing = frozenSwingDecision(result);
   const targets = result.opportunity.targets.map(target => {
+    if (swing && target.zoneId === "atr-target") {
+      const { price, zoneId } = target;
+      if (!swing.triggered || swing.direction !== direction || !Number.isFinite(price) || price <= 0) {
+        throw reviewError("INVALID_RESEARCH_TARGET");
+      }
+      const first = candles.find(row => direction === "long" ? row[2] >= price : row[3] <= price);
+      return { zoneId, lower: price, upper: price, touched: !!first, firstTouchMinute: first?.[0] ?? null };
+    }
     const zone = zones.get(target.zoneId);
+    if (!zone) throw reviewError("INVALID_RESEARCH_TARGET");
     const first = candles.find(row => row[2] >= zone.lower && row[3] <= zone.upper);
     return { zoneId: zone.id, lower: zone.lower, upper: zone.upper, touched: !!first, firstTouchMinute: first?.[0] ?? null };
   });
@@ -186,7 +197,7 @@ async function processReview(store, root, job, { getCandles, signal, log }) {
       const code = error.code;
       const delay = RETRY_MINUTES[attempt];
       log({ event: "market_review_fetch_failed", analysisId: id, hours, attempt, code });
-      if (delay && code !== "STALE_REFERENCE") {
+      if (delay && code !== "STALE_REFERENCE" && code !== "INVALID_RESEARCH_TARGET") {
         await store.putJsonOnce(queuePath(root, id, hours, due + delay * MINUTE, attempt + 1), {});
         await store.deletePaths([path]);
         return code === "MARKET_RATE_LIMITED" ? "rate_limited" : "retried";

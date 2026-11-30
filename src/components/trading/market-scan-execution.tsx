@@ -28,7 +28,8 @@ const exchangeReasons: Record<number, string> = {
 const protectionLabels = { pending: "待确认", active: "已生效", attention: "需核对", closed: "已结束", not_required: "无需保护" };
 const beijingTime = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-export default function MarketScanExecution({ session, analysisId, scanId }: { session: PrivateAuthSession; analysisId: string; scanId: string }) {
+export default function MarketScanExecution({ session, analysisId, scanId, tcnQuoteOutside = false }:
+  { session: PrivateAuthSession; analysisId: string; scanId: string; tcnQuoteOutside?: boolean }) {
   const [execution, setExecution] = useState<ScanExecution | "failed" | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -54,6 +55,7 @@ export default function MarketScanExecution({ session, analysisId, scanId }: { s
   const settlement = execution && execution !== "failed" ? execution.settlement : undefined;
   const message = execution && execution !== "failed" && (
     (execution.exchangeCode ? exchangeReasons[execution.exchangeCode] : undefined) ?? execution.message ??
+    (tcnQuoteOutside && execution.state === "blocked" ? "标记价超出 TCN 入场区间，本次未提交委托。" : undefined) ??
     (execution.reasonCode ? reasons[execution.reasonCode] : undefined) ??
     (execution.state === "unavailable" ? "这条分析尚无可读的执行记录。候选机会只表示分析通过。" :
       execution.state === "unknown" ? "尚未确认是否成交。" : undefined));
