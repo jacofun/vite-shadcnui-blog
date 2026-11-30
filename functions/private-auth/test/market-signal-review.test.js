@@ -108,6 +108,29 @@ test("mark price review uses full UTC minutes, measures both extrema and records
   assert.equal(evaluateSignal(result, 4, bars).mfePct, null);
 });
 
+test("TCN review resolves the ATR target as a price and uses the protective direction", () => {
+  for (const direction of ["long", "short"]) {
+    const long = direction === "long";
+    const result = analysis();
+    const price = long ? 115 : 85;
+    result.decisionSource = "deterministic";
+    result.model.name = "tcn-swing";
+    result.swingDecision = { signalTime: AT, signalPrice: 100, type: "pullback", direction,
+      expectedNetR: 0.333, targetProbability: 0.272, threshold: -0.049, triggered: true, reason: "swing_candidate" };
+    result.opportunity.direction = direction;
+    result.opportunity.targets = [{ zoneId: "atr-target", price, reason: "ATR" }];
+    const bars = markCandles(result, 4);
+    assert.equal(evaluateSignal(result, 4, bars).targets[0].touched, false);
+    // A minute entirely past the target still counts in the protective direction.
+    bars[1] = [bars[1][0], long ? 116 : 84, long ? 120 : 84, long ? 116 : 80, long ? 119 : 81];
+    assert.deepEqual(evaluateSignal(result, 4, bars).targets, [
+      { zoneId: "atr-target", lower: price, upper: price, touched: true, firstTouchMinute: bars[1][0] },
+    ]);
+    delete result.swingDecision;
+    assert.throws(() => evaluateSignal(result, 4, bars), { code: "INVALID_RESEARCH_TARGET" });
+  }
+});
+
 test("closed mark-price endpoint is fixed, bounded and rejects missing, duplicated and malformed candles", async () => {
   const result = analysis(AT);
   const bars = markCandles(result, 24);

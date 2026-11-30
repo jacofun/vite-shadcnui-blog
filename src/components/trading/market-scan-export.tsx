@@ -67,7 +67,7 @@ export default function MarketScanExport({ session, selected, clear }: { session
             <input className={field} type="datetime-local" name="to" required />
           </label>
         </div>
-        <p className="text-xs leading-5 text-slate-400">按 K 线收盘时间选取区间内的决策记录，含 M1 未触发，单次最多 7 天。</p>
+        <p className="text-xs leading-5 text-slate-400">按 K 线收盘时间选取区间内的决策记录，包含未通过的评估，单次最多 7 天。</p>
         <button type="submit" className={button} disabled={busy}>导出该区间</button>
       </form>
     </details>

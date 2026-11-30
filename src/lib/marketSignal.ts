@@ -1,5 +1,5 @@
 import type { PrivateAuthSession } from "@/lib/privateAuth";
-import { validResearchV4 } from "../../functions/private-auth/market-research-contract.js";
+import { validResearchV4, type SwingDecision } from "../../functions/private-auth/market-research-contract.js";
 import { getTradingFunctionTicket } from "@/lib/binanceSync";
 
 export type SignalStyle = "trend" | "reversal" | "neutral";
@@ -60,12 +60,13 @@ interface BaseSignalResult {
   };
   orderPermit?: string;
   market: { asOf?: number; tickSize?: number; chart?: SignalChartFrame[]; latestQuote: { price: number; time: number }; warnings: string[] };
-  timing: { completedAt: number; validUntil: number; totalMs: number; marketMs: number; modelMs: number; verificationMs: number };
+  timing: { completedAt: number; validUntil: number; totalMs: number; marketMs: number; modelMs: number; verificationMs: number; deterministicMs?: number };
   model: { name: string; promptVersion?: string };
 }
 
 export type MarketSignalResult = BaseSignalResult & (
-  { schemaVersion: 1; research?: never; decision?: never } | { schemaVersion: 4; research: SignalResearch; decision?: SignalDecision }
+  { schemaVersion: 1; research?: never; decision?: never; swingDecision?: never } |
+  { schemaVersion: 4; research: SignalResearch; decision?: SignalDecision; swingDecision?: SwingDecision }
 );
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -109,6 +110,7 @@ export function validResult(value: unknown): value is MarketSignalResult {
   return record(market) && record(market.latestQuote) && price(market.latestQuote.price) && number(market.latestQuote.time) && texts(market.warnings) &&
     (market.chart === undefined || number(market.asOf) && validChart(market.chart)) &&
     record(timing) && [timing.completedAt, timing.validUntil, timing.totalMs, timing.marketMs, timing.modelMs, timing.verificationMs].every(number) &&
+    (timing.deterministicMs === undefined || number(timing.deterministicMs) && timing.deterministicMs >= 0) &&
     record(model) && text(model.name) && (value.schemaVersion === 1 || validResearchV4(value));
 }
 

@@ -5,6 +5,7 @@ import { fetchFilteredScanPage, maxSelectedScans, scanTimeRange, type Determinis
 import MarketScanExport from "./market-scan-export";
 import MarketScanFilter from "./market-scan-filter";
 import { MarketSignalArchiveDetail } from "./market-signal-history";
+import MarketSwingMetrics from "./market-swing-metrics";
 
 const date = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -96,7 +97,14 @@ function ScanDetails({ row }: { row: LegacyScanRecord }) {
 
 function DeterministicRow({ row, openAnalysis, selected, selectionFull, toggle }: { row: DeterministicScanRecord;
   openAnalysis: (analysisId: string) => void; selected: boolean; selectionFull: boolean; toggle: (id: string) => void }) {
-  const label = row.status === "no_trigger" ? "M1 未触发" : "M1 已触发";
+  const swing = row.swingDecision;
+  const label = swing ? (swing.triggered ? "TCN 已通过" : "TCN 未通过") :
+    row.status === "no_trigger" ? "M1 未触发" : "M1 已触发";
+  const analysisLabel = row.opportunityStatus && (swing && row.opportunityStatus === "watch" ?
+    "未提交开仓" : opportunityStatuses[row.opportunityStatus]);
+  const noArchiveLabel = row.status === "daily_limit" ? autoStatuses.daily_limit :
+    row.status === "triggered" ? "已触发 · 暂无归档" :
+    swing?.triggered ? "未进入下单流程" : label;
   const analysisId = row.analysisId;
   const exportId = row.exportAnalysisId;
   const canSelect = exportId && (selected || !selectionFull);
@@ -115,10 +123,10 @@ function DeterministicRow({ row, openAnalysis, selected, selectionFull, toggle }
         onClick={() => toggle(exportId)}>{selected ? "已选" : "选入"}</button> : unavailable}
     </td>
     <td className={`${autoCell} ${pinnedBackground}`}><div className={autoContent}>
-      {analysisId && row.opportunityStatus ? <button type="button" className="text-left font-medium text-cyan-200 underline-offset-2 hover:underline"
-        onClick={() => openAnalysis(analysisId)}>{opportunityStatuses[row.opportunityStatus]} · 查看分析</button> :
+      {analysisId && analysisLabel ? <button type="button" className="text-left font-medium text-cyan-200 underline-offset-2 hover:underline"
+        onClick={() => openAnalysis(analysisId)}>{analysisLabel} · 查看分析</button> :
         <span className={row.status === "no_trigger" ? "text-slate-400" : "text-amber-200"}>
-          {row.status === "daily_limit" ? autoStatuses.daily_limit : row.status === "triggered" ? "已触发 · 暂无归档" : "M1 未触发"}
+          {noArchiveLabel}
         </span>}
       {row.decisionReason && <>
         <p className="mt-1 hidden text-amber-200/90 sm:block">{row.decisionReason}</p>
@@ -130,14 +138,17 @@ function DeterministicRow({ row, openAnalysis, selected, selectionFull, toggle }
     </div></td>
     <td className={`${cell} whitespace-nowrap`}><CandleWindow end={row.candleClosedAt} interval={row.candleInterval ?? "15m"} /></td>
     <td className={`${cell} whitespace-nowrap`}><ScanTime value={row.scannedAt} /></td>
-    <td className={`${cell} whitespace-nowrap ${row.status !== "no_trigger" ? "text-emerald-300" : ""}`}>{label}
+    <td className={`${cell} whitespace-nowrap ${(swing ? swing.triggered : row.status !== "no_trigger") ? "text-emerald-300" : ""}`}>{label}
       {row.m1 && <span className="ml-1 text-xs text-slate-400">{row.m1.score} 分</span>}
     </td>
     <td className={cell}>{display(row.close ?? null)}</td>
     <td className={cell}>{display(row.rvol20 ?? null)}</td>
     <td className={cell}>{display(row.trend4h ?? null)}</td>
     <td className={`${cell} min-w-36 text-xs leading-5`}>
-      {row.m1 ? <details>
+      {swing ? <details>
+        <summary className="cursor-pointer text-cyan-200">TCN 评估</summary>
+        <div className="mt-2 min-w-48"><MarketSwingMetrics swing={swing} /></div>
+      </details> : row.m1 ? <details>
         <summary className="cursor-pointer text-cyan-200">M1 评估</summary>
         <ul className="mt-1 space-y-1 text-slate-400">
           {row.m1.reasons.map(reason => <li key={reason}>{m1Reasons[reason] ?? reason}</li>)}

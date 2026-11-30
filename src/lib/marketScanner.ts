@@ -2,6 +2,7 @@ import type { PrivateAuthSession } from "@/lib/privateAuth";
 import { getTradingFunctionTicket } from "@/lib/binanceSync";
 import type { SignalStatus } from "@/lib/marketSignal";
 import { validTradeSettlement, type TradeSettlement } from "@/lib/tradeSettlement";
+import { validSwingDecision, type SwingDecision } from "../../functions/private-auth/market-research-contract.js";
 
 type Decision = "passed" | "watch" | "filtered" | "none";
 export interface ScanCheck { code: string; passed: boolean | null; value: number | string | null; expected: number | string | null }
@@ -29,6 +30,7 @@ export type LegacyScanRecord = ScanTimes & { kind?: never;
 export type DeterministicScanRecord = ScanTimes & {
   kind: "deterministic"; candleClosedAt: number; candleInterval?: "5m" | "15m"; status: "triggered" | "no_trigger" | "daily_limit";
   m1?: { score: number; reasons: string[] }; close?: number; rvol20?: number | null; trend4h?: "up" | "down" | "flat";
+  swingDecision?: SwingDecision;
   analysisId?: string; opportunityStatus?: SignalStatus; decisionReason?: string; exportAnalysisId?: string;
 };
 export const maxSelectedScans = 100;
@@ -120,7 +122,7 @@ function validLegacyRow(value: unknown): value is LegacyScanRecord {
 
 function validRow(value: unknown): value is ScanRecord {
   if (!object(value) || value.kind !== "deterministic") return validLegacyRow(value);
-  const { id, symbol, candleClosedAt, candleInterval, scannedAt, status, m1, close, rvol20, trend4h, analysisId, opportunityStatus } = value;
+  const { id, symbol, candleClosedAt, candleInterval, scannedAt, status, m1, close, rvol20, trend4h, analysisId, opportunityStatus, swingDecision } = value;
   const duration = candleInterval === "5m" ? 300000 : period;
   return typeof id === "string" && idFormat.test(id) && symbol === "BTCUSDT" && time(value.time) &&
     (candleInterval === undefined || candleInterval === "15m" || candleInterval === "5m") &&
@@ -129,6 +131,8 @@ function validRow(value: unknown): value is ScanRecord {
     (status === "triggered" || status === "no_trigger" || status === "daily_limit") &&
     (m1 === undefined || object(m1) && finite(m1.score) && m1.score >= 0 && m1.score <= 100 &&
       Array.isArray(m1.reasons) && m1.reasons.length <= 16 && m1.reasons.every(reason => typeof reason === "string" && /^[a-z_]{1,60}$/.test(reason))) &&
+    (swingDecision === undefined || m1 === undefined && candleInterval !== "5m" && validSwingDecision(swingDecision) &&
+      swingDecision.signalTime === candleClosedAt && (status === "no_trigger" || swingDecision.triggered)) &&
     (close === undefined || finite(close) && close > 0) &&
     (rvol20 === undefined || rvol20 === null || finite(rvol20) && rvol20 >= 0) &&
     (trend4h === undefined || trend4h === "up" || trend4h === "down" || trend4h === "flat") &&

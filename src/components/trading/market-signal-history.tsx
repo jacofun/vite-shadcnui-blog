@@ -31,11 +31,12 @@ export function MarketSignalArchiveDetail({ session, analysisId, scanId }: { ses
       {scanId && detail.result.schemaVersion === 4 && detail.result.decisionSource === "deterministic" &&
         (detail.result.status === "candidate" || detail.result.status === "watch" &&
           detail.result.decision?.reasons.some(reason => reason.code === "quote_outside_entry")) &&
-        <MarketScanExecution key={analysisId} session={session} analysisId={analysisId} scanId={scanId} />}
+        <MarketScanExecution key={analysisId} session={session} analysisId={analysisId} scanId={scanId}
+          tcnQuoteOutside={!!detail.result.swingDecision && detail.result.status === "watch"} />}
       <MarketOpportunityResult result={detail.result} status={detail.result.status} archived />
       {detail.reviewUnavailable && <p className="text-sm text-slate-400">分析已载入。复盘数据暂时无法读取。</p>}
       {detail.result.schemaVersion === 4 && detail.reviews &&
-        <MarketResearchReview reviews={detail.reviews} preferred={detail.result.research.researchHorizon} />}
+        <MarketResearchReview reviews={detail.reviews} preferred={detail.result.research.researchHorizon} swing={!!detail.result.swingDecision} />}
     </>}
   </>;
 }

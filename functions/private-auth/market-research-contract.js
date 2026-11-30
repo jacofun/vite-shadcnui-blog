@@ -14,12 +14,30 @@ const comparisons = ["within_p50", "p50_to_p75", "p75_to_p90", "above_p90"];
 const decisionCodes = ["model_watch", "model_none", "entry_missing", "entry_out_of_bounds", "target_obstacle", "quote_outside_entry",
   "analysis_age", "quote_stale", "quote_drift", "quote_crossed_exit"];
 const deterministicDecisionCodes = ["m1_not_triggered", "m2_no_order"];
+const swingDecisionCodes = ["swing_no_pattern", "swing_below_threshold", "swing_invalid_prices"];
 
-function validDecision(decision, source) {
+export function validSwingDecision(swing) {
+  if (!swing || !time(swing.signalTime) || swing.signalTime % 900_000 !== 0 || !positive(swing.signalPrice) ||
+      !Number.isFinite(swing.threshold) || typeof swing.triggered !== "boolean") return false;
+  if (swing.type === null) return swing.direction === null && swing.expectedNetR === null && swing.targetProbability === null &&
+    !swing.triggered && swing.reason === "swing_no_pattern";
+  if (!["pullback", "breakout"].includes(swing.type) || !["long", "short"].includes(swing.direction) ||
+      !Number.isFinite(swing.expectedNetR) || !nonnegative(swing.targetProbability) || swing.targetProbability > 1) return false;
+  return swing.reason === (swing.expectedNetR < swing.threshold ? "swing_below_threshold" :
+    swing.triggered ? "swing_candidate" : "swing_invalid_prices") && (!swing.triggered || swing.expectedNetR >= swing.threshold);
+}
+
+export function frozenSwingDecision(result) {
+  return result?.model?.name === "tcn-swing" && result.decisionSource === "deterministic" &&
+    validSwingDecision(result.swingDecision) ? result.swingDecision : undefined;
+}
+
+function validDecision(decision, source, swing) {
   return decision && ["candidate", "watch", "none"].includes(decision.modelStatus) &&
     [null, "long", "short"].includes(decision.modelDirection) && text(decision.modelSummary) &&
     bounded(decision.reasons, 5, reason => reason && text(reason.message) &&
-      (decisionCodes.includes(reason.code) || source === "deterministic" && deterministicDecisionCodes.includes(reason.code)));
+      (decisionCodes.includes(reason.code) || (swing ? swingDecisionCodes.includes(reason.code) :
+        source === "deterministic" && deterministicDecisionCodes.includes(reason.code))));
 }
 
 function validZone(zone, at) {
@@ -48,10 +66,12 @@ function validDistribution(distribution, hours) {
 
 export function validResearchV4(result) {
   const { research, opportunity, market, timing, model, decision } = result;
+  const swing = frozenSwingDecision(result);
+  if ((model?.name === "tcn-swing" || result.swingDecision !== undefined) && !swing) return false;
   // The response schema determines compatibility. The prompt version is
   // provenance shared by live analyses and saved records.
   if (!research || !opportunity || !market || !timing || !model || !text(model.promptVersion) || !model.promptVersion.trim() ||
-      (decision !== undefined && !validDecision(decision, result.decisionSource)) || !time(market.asOf) ||
+      (decision !== undefined && !validDecision(decision, result.decisionSource, swing)) || !time(market.asOf) ||
       !time(timing.completedAt) || !time(market.latestQuote?.time) ||
       timing.completedAt < market.asOf - 30_000 ||
       !positive(market.tickSize) || !market.chart ||
@@ -73,14 +93,31 @@ export function validResearchV4(result) {
       !nullable(rule.invalidation, value => value && zones.has(value.zoneId) && positive(value.riskDistance) && nullable(value.riskAtr14, positive))) return false;
 
   const targets = opportunity.targets;
-  if (!Array.isArray(targets) || !bounded(research.targetAssessment, 3, row => row && zones.has(row.zoneId) &&
+  const validTargetId = id => swing ? id === "atr-target" : zones.has(id);
+  if (!Array.isArray(targets) || !bounded(research.targetAssessment, 3, row => row && validTargetId(row.zoneId) &&
       positive(row.price) && positive(row.distance) && positive(row.distancePct) &&
       nullable(row.atr14Multiple, positive) && positive(row.rewardRisk) &&
       bounded(row.obstacles, 36, id => zones.has(id)) && validDistribution(row.historical, research.researchHorizon) &&
       nullable(row.comparison, comparison => comparisons.includes(comparison))) || research.targetAssessment.length !== targets.length ||
-      !bounded(rule.targetSpace, 3, row => row && zones.has(row.zoneId) && integer(row.obstacleCount) &&
+      !bounded(rule.targetSpace, 3, row => row && validTargetId(row.zoneId) && integer(row.obstacleCount) &&
         nullable(row.historicalComparison, comparison => comparisons.includes(comparison))) || rule.targetSpace.length !== targets.length ||
-      !bounded(rule.riskReward, 3, row => row && zones.has(row.zoneId) && positive(row.rewardRisk)) || rule.riskReward.length !== targets.length) return false;
+      !bounded(rule.riskReward, 3, row => row && validTargetId(row.zoneId) && positive(row.rewardRisk)) || rule.riskReward.length !== targets.length) return false;
+
+  if (swing) {
+    const direction = swing.triggered ? swing.direction : null;
+    const { entry, stopLoss } = opportunity;
+    if (swing.signalTime !== Math.floor(market.asOf / 900_000) * 900_000 ||
+        research.scenario !== (swing.type ? "continuation" : "none") ||
+        research.entryZoneId !== null || research.stopZoneId !== null || rule.invalidation !== null ||
+        opportunity.direction !== direction || (decision !== undefined && (decision.modelDirection !== direction ||
+          decision.modelStatus !== (swing.triggered ? "candidate" : "none")))) return false;
+    if (!swing.triggered) return entry === null && stopLoss === null && targets.length === 0 && rule.volumePrice === null;
+    const target = targets[0];
+    return !!rule.volumePrice && positive(entry?.min) && positive(entry?.max) && entry.min <= entry.max &&
+      positive(stopLoss) && targets.length === 1 && target?.zoneId === "atr-target" && positive(target.price) &&
+      research.targetAssessment[0].price === target.price &&
+      (direction === "long" ? stopLoss < entry.min && entry.max < target.price : target.price < entry.min && entry.max < stopLoss);
+  }
 
   if (opportunity.direction === null) return research.scenario === "none" && research.entryZoneId === null && research.stopZoneId === null &&
     rule.invalidation === null && rule.volumePrice === null && !targets.length;

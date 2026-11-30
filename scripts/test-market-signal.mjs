@@ -197,6 +197,58 @@ test("deterministic watch and no-trigger records validate for archive detail", (
   }
 });
 
+function tcnArchive() {
+  const record = v4Watch();
+  const at = record.market.asOf;
+  record.decisionSource = "deterministic";
+  record.model = { name: "tcn-swing", promptVersion: "tcn-swing-btcusdt-36h-3r-2026-01-01" };
+  record.swingDecision = { signalTime: at, signalPrice: 100, type: "pullback", direction: "long",
+    expectedNetR: 0.333, targetProbability: 0.272, threshold: -0.049, triggered: true, reason: "swing_candidate" };
+  record.status = "candidate";
+  record.decision = { modelStatus: "candidate", modelDirection: "long", modelSummary: "顺势回调通过", reasons: [] };
+  Object.assign(record.opportunity, { status: "candidate", direction: "long", validForSeconds: 60, entry: { min: 99, max: 101 },
+    stopLoss: 95, targets: [{ zoneId: "atr-target", price: 115, reason: "3R" }], rewardRisk: [{ target: 115, ratio: 14 / 6 }] });
+  record.research.scenario = "continuation";
+  record.research.targetAssessment = [{ zoneId: "atr-target", price: 115, distance: 14, distancePct: 14 / 101 * 100,
+    atr14Multiple: 4, rewardRisk: 14 / 6, obstacles: [], historical: null, comparison: null }];
+  Object.assign(record.research.ruleAssessment, { volumePrice: { supportingBars: 2, opposingBars: 0 },
+    targetSpace: [{ zoneId: "atr-target", obstacleCount: 0, historicalComparison: null }],
+    riskReward: [{ zoneId: "atr-target", rewardRisk: 14 / 6 }] });
+  return record;
+}
+
+test("TCN archive accepts ATR price targets and distinct quote and score outcomes", async t => {
+  const record = tcnArchive();
+  const analysisId = "00000000-0000-0000-0000-000000000001";
+  const scanId = "00000000-0000-0000-0000-000000000002";
+  Object.assign(record, { analysisId, requestId: scanId });
+  setup(t, n => n === 1 ? response({ code: "SIGNAL_NOT_FOUND" }, 404) :
+    n === 2 ? response(ticket()) : response({ result: record }));
+  assert.equal((await getMarketSignal(session, analysisId, undefined, scanId)).result.swingDecision.type, "pullback");
+  assert.equal(validResult({ ...record, swingDecision: undefined }), false);
+  assert.equal(validResult({ ...record, swingDecision: { ...record.swingDecision, targetProbability: 1.01 } }), false);
+  assert.equal(validResult({ ...record, opportunity: { ...record.opportunity, stopLoss: 100 } }), false);
+  assert.equal(validResult({ ...record, opportunity: { ...record.opportunity,
+    targets: [{ ...record.opportunity.targets[0], zoneId: "missing" }] } }), false);
+  assert.equal(validResult({ ...record, model: { ...record.model, name: "m1-m2" } }), false);
+  record.opportunity.status = record.status = "watch";
+  record.decision.reasons = [{ code: "quote_outside_entry", message: "标记价不在区间内" }];
+  assert.equal(validResult(record), true);
+
+  const below = v4Watch();
+  Object.assign(below, { status: "none", decisionSource: "deterministic", model: record.model, swingDecision: {
+    ...record.swingDecision, expectedNetR: -0.1, triggered: false, reason: "swing_below_threshold",
+  }, decision: { modelStatus: "none", modelDirection: null, modelSummary: "低于门槛",
+    reasons: [{ code: "swing_below_threshold", message: "预期净 R 低于门槛" }] } });
+  below.opportunity.status = "none";
+  below.research.scenario = "continuation";
+  assert.equal(validResult(below), true);
+  below.research.scenario = "none";
+  Object.assign(below.swingDecision, { type: null, direction: null, expectedNetR: null, targetProbability: null, reason: "swing_no_pattern" });
+  below.decision.reasons = [{ code: "swing_no_pattern", message: "暂无波段形态" }];
+  assert.equal(validResult(below), true);
+});
+
 test("archive detail preserves diagnostics and makes no fallback after a permission failure or for manual history", async t => {
   const record = v4Watch();
   let reply = () => response({ result: record, reviewUnavailable: true });
@@ -288,6 +340,7 @@ test("executable pending drafts support live and demo with a positive order wait
 });
 
 const scannerSource = compile(await readFile(new URL("../src/lib/marketScanner.ts", import.meta.url), "utf8"))
+  .replace('"../../functions/private-auth/market-research-contract.js"', JSON.stringify(data(researchContract)))
   .replace('"@/lib/tradeSettlement"', JSON.stringify(settlementSource))
   .replace('"@/lib/binanceSync"', JSON.stringify(data(ticketSource)));
 const { fetchMarketScans, fetchScanExecution, fetchFilteredScanPage, scanTimeRange, exportMarketScans, parseBeijingScanTime } = await import(data(scannerSource));
@@ -412,6 +465,21 @@ test("scanner reads new 5m closes and pre-upgrade 15m slots in the same page", a
   payload = { ...payload, records: [{ ...row, candleInterval: "15m" }] };
   await assert.rejects(fetchMarketScans(session, undefined, signal), /扫描记录格式无效/);
   payload = { ...payload, records: [{ ...row, status: "no_trigger" }] };
+  await assert.rejects(fetchMarketScans(session, undefined, signal), /扫描记录格式无效/);
+});
+
+test("scanner accepts TCN observations without confusing model pass with slot status", async t => {
+  const { swingDecision } = tcnArchive();
+  const slot = swingDecision.signalTime;
+  const closed = { kind: "deterministic", id: "01234567-abcd-4abc-8abc-123456789012", time: slot + 5000,
+    scannedAt: slot + 5000, candleClosedAt: slot, candleInterval: "15m", symbol: "BTCUSDT", swingDecision, status: "no_trigger" };
+  const previous = { kind: "deterministic", id: `m1-slot-${slot - 300000}`, time: slot - 300000,
+    scannedAt: null, candleClosedAt: slot - 300000, candleInterval: "5m", symbol: "BTCUSDT", status: "no_trigger" };
+  let payload = { from: previous.time, to: closed.time, next: null, records: [closed, previous] };
+  setup(t, n => response(n % 2 === 1 ? ticket() : payload));
+  const signal = new AbortController().signal;
+  assert.deepEqual(await fetchMarketScans(session, undefined, signal), payload);
+  payload = { ...payload, records: [{ ...closed, swingDecision: { ...swingDecision, signalTime: slot - 900000 } }] };
   await assert.rejects(fetchMarketScans(session, undefined, signal), /扫描记录格式无效/);
 });
 

@@ -9,7 +9,8 @@ const structure = { defined: "支阻清晰", developing: "结构发展中", limi
 const statuses = { active: "未突破", broken: "已突破", retested: "突破后回测" };
 const comparisons = { within_p50: "不超过 P50", p50_to_p75: "P50 至 P75", p75_to_p90: "P75 至 P90", above_p90: "高于 P90" };
 
-export default function MarketResearchDetail({ research, validUntil, validForSeconds }: { research: SignalResearch; validUntil: number; validForSeconds?: number }) {
+export default function MarketResearchDetail({ research, validUntil, validForSeconds, swing = false }:
+  { research: SignalResearch; validUntil: number; validForSeconds?: number; swing?: boolean }) {
   const { ruleAssessment, priceZones } = research;
   const zones = new Map(priceZones.map(zone => [zone.id, zone]));
   const label = (id: string) => {
@@ -29,7 +30,7 @@ export default function MarketResearchDetail({ research, validUntil, validForSec
       </div>
     </div>
     <details className="border-b border-white/10 pb-3">
-      <summary className="cursor-pointer text-sm text-slate-200">三周期分析与规则检查</summary>
+      <summary className="cursor-pointer text-sm text-slate-200">{swing ? "三周期行情背景" : "三周期分析与规则检查"}</summary>
       <dl className="mt-3 grid gap-3 text-sm leading-6 text-slate-300 sm:grid-cols-3">
         {(["4h", "1h", "15m"] as const).map(interval => <div key={interval}><dt className="text-xs font-medium text-violet-200">{interval}</dt><dd className="break-words">{research.timeframeAnalysis[interval]}</dd></div>)}
       </dl>
@@ -54,7 +55,7 @@ export default function MarketResearchDetail({ research, validUntil, validForSec
       <summary className="cursor-pointer text-sm text-slate-200">目标距离与历史波动</summary>
       <div className="mt-3 grid gap-2 sm:grid-cols-3">
         {research.targetAssessment.map((target, i) => <div key={i} className="border-t border-white/10 pt-2 text-xs leading-6 text-slate-400">
-          <p className="text-violet-200">目标 {i + 1} 来自 {label(target.zoneId)}</p>
+          <p className="text-violet-200">目标 {i + 1} · {swing ? "按 ATR 定价" : label(target.zoneId)}</p>
           <p>距离 {researchPrice(target.distance)}（{target.distancePct.toFixed(2)}%）· {target.atr14Multiple?.toFixed(2) ?? "—"} 倍 1h ATR14 · {target.rewardRisk.toFixed(2)}R</p>
           {target.comparison && <p>{research.researchHorizon} 小时历史有利波动 {comparisons[target.comparison]}（{target.historical?.samples} 组）</p>}
           {target.historical?.favorableMovePct && <p>P50 {target.historical.favorableMovePct.p50.toFixed(2)}% · P75 {target.historical.favorableMovePct.p75.toFixed(2)}% · P90 {target.historical.favorableMovePct.p90.toFixed(2)}%</p>}
