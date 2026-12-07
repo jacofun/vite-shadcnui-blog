@@ -193,9 +193,9 @@ and index updates use the internal endpoint. Configure the content bucket CORS r
 
 ### Market signal history
 
-The trading page sends the completed result and the three closed-candle series to owner-only `trading/signals/save`. `trading/signals/list` returns paginated summaries and `trading/signals/get` returns the original snapshot. These routes use the existing session and CSRF checks. Records and listing entries use write-once objects under `private/.trading/owner/market-signals/`, with retries keyed by `analysisId`.
+The trading page saves a schema 5 BTCUSDT spot decision to owner-only `trading/signals/save`. `trading/signals/list` returns paginated summaries and `trading/signals/get` returns the original snapshot, including older schema 1 and 4 records as read-only history. `trading/signals/decisions` reads the signal service archive at `private/.trading/owner/market-signals/records/trade-results/v1/decisions/` and the matching `outcomes/<analysisId>/rebalance.json`. These routes use the existing session and CSRF checks. Website records and listing entries use write-once objects under `private/.trading/owner/market-signals/`, with retries keyed by `analysisId`.
 
-Use the same private content bucket and allow `oss:ListObjects` on the bucket for the `private/.trading/owner/market-signals/index/` prefix. Object read and write use the existing content-store credentials. Deploy the signal response containing `market.chart` and these routes before enabling the chart and automatic archive in the website.
+Use the same private content bucket the signal service writes with `OSS_CONTENT_BUCKET` and `PRIVATE_RESOURCE_ROOT=/private`. Allow `oss:ListObjects` on `private/.trading/owner/market-signals/index/` and `private/.trading/owner/market-signals/records/trade-results/v1/`. Object read and write use the existing content-store credentials. Schema 5 decisions have no chart. The website does not submit spot orders; rebalance receipts appear only after the signal function's daily timer writes them.
 
 Because the bucket's `/fc` prefix is mounted at `/home/fc`, the default objects appear at:
 
