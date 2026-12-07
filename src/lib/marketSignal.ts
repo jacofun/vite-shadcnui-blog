@@ -1,129 +1,137 @@
 import type { PrivateAuthSession } from "@/lib/privateAuth";
-import { validResearchV4, type SwingDecision } from "../../functions/private-auth/market-research-contract.js";
 import { getTradingFunctionTicket } from "@/lib/binanceSync";
 
-export type SignalStyle = "trend" | "reversal" | "neutral";
-export type SignalStatus = "candidate" | "watch" | "none" | "expired";
-export interface SignalDecision {
-  modelStatus: Exclude<SignalStatus, "expired">;
-  modelDirection: "long" | "short" | null;
-  modelSummary: string;
-  reasons: { code: string; message: string }[];
+export const SPOT_SYMBOL = "BTCUSDT";
+export type SignalStatus = "candidate" | "watch" | "none";
+export type LockedReason = "ok" | "flat" | "warmup";
+export interface LockedMoms { d14: number | null; d30: number | null; d60: number | null }
+export interface LockedDecision {
+  targetPos: number;
+  executeWeight: number;
+  gateOn: boolean;
+  h1Pos: number;
+  s: number | null;
+  volf: number | null;
+  moms: LockedMoms;
+  ret60: number | null;
+  aboveMa200: boolean;
+  asOfDay: string | null;
+  fillAt: string | null;
+  reason: LockedReason;
+  catchUp: boolean;
 }
-export type SignalInterval = "4h" | "1h" | "15m";
-export type SignalCandle = [openTimeMs: number, open: number, high: number, low: number, close: number, volume: number, takerBuyVolume: number];
-export interface SignalChartFrame { interval: SignalInterval; candles: SignalCandle[] }
-export type ResearchHours = 4 | 12 | 24;
-export interface SignalPriceZone {
-  id: string; interval: SignalInterval; kind: "support" | "resistance"; status: "active" | "broken" | "retested";
-  lower: number; upper: number; touches: number; lastTouchTime: number; firstPivotTime: number; confirmedAt: number;
-  pivotCount: number; breakTime: number | null; lastRetestTime: number | null; lastRetestRvol20: number | null; breakRvol20: number | null; closesBeyondBreak: number | null; atrAtConfirmation: number;
-  reactions: { time: number; closeClv: number | null; rvol20: number | null; moveAtr: number | null }[];
-}
-type Comparison = "within_p50" | "p50_to_p75" | "p75_to_p90" | "above_p90";
-export interface SignalResearch {
-  marketRegime: "trend" | "range" | "transition";
-  scenario: "continuation" | "reversal" | "none";
-  researchHorizon: ResearchHours;
-  timeframeAnalysis: Record<SignalInterval, string>;
-  priceZones: SignalPriceZone[];
-  entryZoneId: string | null;
-  stopZoneId: string | null;
-  riskFactors: string[];
-  targetAssessment: { price: number; zoneId: string; distance: number; distancePct: number; atr14Multiple: number | null;
-    obstacles: string[]; rewardRisk: number; historical: { interval: "1h"; samples: number; bars: number; favorableMovePct: { p50: number; p75: number; p90: number } | null } | null;
-    comparison: Comparison | null }[];
-  ruleAssessment: {
-    trendAlignment: "up" | "down" | "mixed" | "conflict";
-    structure: { confirmedZones: number; repeatedZones: number; activeSupport: number; activeResistance: number; clarity: "defined" | "developing" | "limited" };
-    volumePrice: { supportingBars: number; opposingBars: number } | null;
-    invalidation: { zoneId: string; riskDistance: number; riskAtr14: number | null } | null;
-  };
-}
-interface BaseSignalResult {
+export interface MarketSignalResult {
   requestId: string;
   analysisId: string;
   codeVersion: string;
-  symbol: string;
-  style: SignalStyle;
+  schemaVersion: 5;
+  symbol: typeof SPOT_SYMBOL;
+  venue: "binance-spot";
   status: SignalStatus;
-  decisionSource?: "deterministic";
-  opportunity: {
-    status: SignalStatus; title: string; summary: string; direction: "long" | "short" | null;
-    entry: { min: number; max: number } | null; stopLoss: number | null;
-    targets: { price: number; reason: string; zoneId?: string }[];
-    validForSeconds?: number;
-    rewardRisk: { target: number; ratio: number | null }[];
-    triggerConditions: string[]; invalidationConditions: string[];
-    evidence: { metric: string; reason: string }[]; counterarguments: string[];
-    expiredReasons: string[]; triggerVerified: false; priceReference: "markPrice";
+  lockedDecision: LockedDecision;
+  decision: {
+    modelStatus: SignalStatus;
+    modelDirection: "long" | null;
+    modelSummary: string;
+    reasons: { code: string; message: string }[];
   };
-  orderPermit?: string;
-  market: { asOf?: number; tickSize?: number; chart?: SignalChartFrame[]; latestQuote: { price: number; time: number }; warnings: string[] };
-  timing: { completedAt: number; validUntil: number; totalMs: number; marketMs: number; modelMs: number; verificationMs: number; deterministicMs?: number };
-  model: { name: string; promptVersion?: string };
+  opportunity: {
+    direction: "long" | null;
+    status: SignalStatus;
+    title: string;
+    summary: string;
+    entry: null;
+    stopLoss: null;
+    targets: [];
+    triggerConditions: string[];
+    invalidationConditions: string[];
+    evidence: { metric: string; reason: string }[];
+    counterarguments: string[];
+    rewardRisk: [];
+    triggerVerified: false;
+    priceReference: "spotLast";
+    expiredReasons: string[];
+  };
+  market: {
+    asOf: number;
+    asOfDay: string | null;
+    lastClose: number | null;
+    latestPrice: number;
+    source: "rest";
+  };
+  timing: { requestedAt: number; completedAt: number; totalMs: number; validUntil: number };
+  model: { name: "locked-tight-gate"; promptVersion: string; inputTokens: null; outputTokens: null };
+  notes: string[];
 }
 
-export type MarketSignalResult = BaseSignalResult & (
-  { schemaVersion: 1; research?: never; decision?: never; swingDecision?: never } |
-  { schemaVersion: 4; research: SignalResearch; decision?: SignalDecision; swingDecision?: SwingDecision }
-);
-
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const FILL_AT = /^\d{4}-\d{2}-\d{2}T00:01:00\.000Z$/;
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 1000;
-const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const price = (v: unknown): v is number => number(v) && v > 0;
-const texts = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 20 && v.every(text);
-const signalIntervals = ["4h", "1h", "15m"] as const;
-function validChart(value: unknown): value is SignalChartFrame[] {
-  return Array.isArray(value) && value.length === signalIntervals.length && signalIntervals.every(interval => {
-    const candles: unknown = value.find(frame => record(frame) && frame.interval === interval)?.candles;
-    if (!Array.isArray(candles) || candles.length < 60 || candles.length > 200) return false;
-    let previous = 0;
-    for (const row of candles) {
-      if (!Array.isArray(row) || row.length !== 7) return false;
-      const [time, open, high, low, close, volume, takerBuy] = row;
-      if (!Number.isSafeInteger(time) || time <= previous || ![open, high, low, close].every(price) ||
-          low > Math.min(open, close) || high < Math.max(open, close) || !number(volume) || !number(takerBuy) ||
-          volume < 0 || takerBuy < 0 || takerBuy > volume + 1e-8) return false;
-      previous = time;
-    }
-    return true;
-  });
-}
-export function validResult(value: unknown): value is MarketSignalResult {
-  if (!record(value) || (value.schemaVersion !== 1 && value.schemaVersion !== 4) || !text(value.requestId) || !text(value.analysisId) || !text(value.codeVersion) ||
-    !text(value.symbol) || !["trend", "reversal", "neutral"].includes(String(value.style)) ||
-    !["candidate", "watch", "none", "expired"].includes(String(value.status))) return false;
-  const { opportunity: p, market, timing, model } = value;
-  if (!record(p) || p.status !== value.status || !text(p.title) || !text(p.summary) ||
-    !["long", "short", null].includes(p.direction as string | null) || p.triggerVerified !== false || p.priceReference !== "markPrice" ||
-    !(p.entry === null || record(p.entry) && price(p.entry.min) && price(p.entry.max) && p.entry.min <= p.entry.max) ||
-    !(p.stopLoss === null || price(p.stopLoss)) ||
-    !Array.isArray(p.targets) || p.targets.length > 3 || !p.targets.every(t => record(t) && price(t.price) && text(t.reason)) ||
-    !Array.isArray(p.rewardRisk) || p.rewardRisk.length !== p.targets.length || !p.rewardRisk.every(t => record(t) && price(t.target) && (t.ratio === null || number(t.ratio) && t.ratio >= 0)) ||
-    !Array.isArray(p.evidence) || p.evidence.length > 8 || !p.evidence.every(e => record(e) && text(e.metric) && text(e.reason)) ||
-    ![p.triggerConditions, p.invalidationConditions, p.counterarguments, p.expiredReasons].every(texts)) return false;
-  if (p.direction === null && (p.entry !== null || p.stopLoss !== null || p.targets.length)) return false;
-  if (p.direction === null && (value.status === "candidate" || value.schemaVersion === 1 && value.status === "watch")) return false;
-  if (p.direction !== null && (value.status === "none" || p.entry === null || p.stopLoss === null || !p.targets.length)) return false;
-  return record(market) && record(market.latestQuote) && price(market.latestQuote.price) && number(market.latestQuote.time) && texts(market.warnings) &&
-    (market.chart === undefined || number(market.asOf) && validChart(market.chart)) &&
-    record(timing) && [timing.completedAt, timing.validUntil, timing.totalMs, timing.marketMs, timing.modelMs, timing.verificationMs].every(number) &&
-    (timing.deterministicMs === undefined || number(timing.deterministicMs) && timing.deterministicMs >= 0) &&
-    record(model) && text(model.name) && (value.schemaVersion === 1 || validResearchV4(value));
+const text = (v: unknown, max = 1000): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const time = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= 9_999_999_999_999;
+const price = (v: unknown): v is number => finite(v) && v > 0;
+const day = (v: unknown): v is string | null => v === null || typeof v === "string" && DAY.test(v);
+const sign = (v: unknown): v is number | null => v === null || v === -1 || v === 0 || v === 1;
+const texts = (v: unknown, max = 20): v is string[] => Array.isArray(v) && v.length <= max && v.every(item => text(item));
+const weight = (targetPos: number) => targetPos > 0 ? Math.min(targetPos, 1) : 0;
+
+export function validLockedDecision(value: unknown): value is LockedDecision {
+  if (!record(value) || !finite(value.targetPos) || value.targetPos < 0 || !finite(value.executeWeight) ||
+    Math.abs(value.executeWeight - weight(value.targetPos)) > 1e-8 || typeof value.gateOn !== "boolean" ||
+    !finite(value.h1Pos) || value.h1Pos < 0 || !(value.s === null || finite(value.s) && value.s >= 0) ||
+    !(value.volf === null || finite(value.volf) && value.volf >= 0) || !record(value.moms) ||
+    !sign(value.moms.d14) || !sign(value.moms.d30) || !sign(value.moms.d60) ||
+    !(value.ret60 === null || finite(value.ret60)) || typeof value.aboveMa200 !== "boolean" ||
+    !day(value.asOfDay) || !(value.fillAt === null || typeof value.fillAt === "string" && FILL_AT.test(value.fillAt)) ||
+    !["ok", "flat", "warmup"].includes(String(value.reason)) || typeof value.catchUp !== "boolean") return false;
+  if (value.reason === "warmup") {
+    return value.targetPos === 0 && value.gateOn === false && value.s === null && value.volf === null &&
+      value.ret60 === null && value.aboveMa200 === false && value.catchUp === false &&
+      value.moms.d14 === null && value.moms.d30 === null && value.moms.d60 === null;
+  }
+  if (value.reason === "ok") return value.targetPos > 0 && value.gateOn === true;
+  return value.reason === "flat" && value.targetPos === 0;
 }
 
-export async function analyzeMarketOpportunity(session: PrivateAuthSession, input: { symbol: string; style: SignalStyle }, signal?: AbortSignal): Promise<MarketSignalResult> {
+export function validResult(value: unknown): value is MarketSignalResult {
+  if (!record(value) || value.schemaVersion !== 5 || !text(value.requestId, 100) || typeof value.analysisId !== "string" ||
+    !UUID.test(value.analysisId) || !text(value.codeVersion, 100) || value.symbol !== SPOT_SYMBOL || value.venue !== "binance-spot" ||
+    !["candidate", "watch", "none"].includes(String(value.status)) || "style" in value || "orderPermit" in value ||
+    !validLockedDecision(value.lockedDecision)) return false;
+  const { opportunity: p, market, timing, model, decision, lockedDecision } = value;
+  const status = value.status;
+  if (!record(decision) || decision.modelStatus !== status || !text(decision.modelSummary) ||
+    !texts(value.notes, 8) || !Array.isArray(decision.reasons) || decision.reasons.length < 1 || decision.reasons.length > 5 ||
+    !decision.reasons.every(reason => record(reason) && text(reason.code, 80) && text(reason.message))) return false;
+  if (!record(p) || p.status !== status || !text(p.title) || !text(p.summary) || p.triggerVerified !== false ||
+    p.priceReference !== "spotLast" || p.entry !== null || p.stopLoss !== null ||
+    !Array.isArray(p.targets) || p.targets.length !== 0 || !Array.isArray(p.rewardRisk) || p.rewardRisk.length !== 0 ||
+    !texts(p.triggerConditions) || !texts(p.invalidationConditions) || !texts(p.counterarguments) || !texts(p.expiredReasons) ||
+    !Array.isArray(p.evidence) || p.evidence.length > 8 || !p.evidence.every(item => record(item) && text(item.metric, 80) && text(item.reason))) return false;
+  const direction = lockedDecision.reason === "ok" ? "long" : null;
+  if (p.direction !== direction || decision.modelDirection !== direction) return false;
+  if (status === "candidate" && lockedDecision.reason !== "ok") return false;
+  if (status === "watch" && lockedDecision.reason !== "warmup") return false;
+  if (status === "none" && lockedDecision.reason !== "flat") return false;
+  return record(market) && !("chart" in market) && !("latestQuote" in market) && time(market.asOf) && day(market.asOfDay) &&
+    (market.lastClose === null || price(market.lastClose)) && price(market.latestPrice) && market.source === "rest" &&
+    record(timing) && time(timing.requestedAt) && time(timing.completedAt) && timing.completedAt >= timing.requestedAt &&
+    finite(timing.totalMs) && timing.totalMs >= 0 && finite(timing.validUntil) &&
+    record(model) && model.name === "locked-tight-gate" && text(model.promptVersion, 120) &&
+    model.inputTokens === null && model.outputTokens === null;
+}
+
+export async function analyzeMarketOpportunity(session: PrivateAuthSession, signal?: AbortSignal): Promise<MarketSignalResult> {
   const ticket = await getTradingFunctionTicket(session, signal);
-  // Only replace the path after validating the ticket's trusted HTTPS origin.
   const url = new URL("/trade/api/signal/analyze", ticket.url.origin);
   let response: Response;
   try {
     response = await fetch(url.href, {
       method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
       headers: { "X-JWT-Token": `Bearer ${ticket.token}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify({ symbol: SPOT_SYMBOL }),
       signal: AbortSignal.any([AbortSignal.timeout(115_000), ...(signal ? [signal] : [])]),
     });
   } catch {
@@ -140,7 +148,7 @@ export async function analyzeMarketOpportunity(session: PrivateAuthSession, inpu
     throw new Error(`${text(message) ? message : "分析请求失败"}${text(code) ? `（${code}）` : `（HTTP ${response.status}）`}${text(requestId) ? `；请求编号：${requestId}` : ""}`);
   }
   if (!record(payload)) throw new Error("交易信号响应无法读取为分析 JSON，请检查 CDN 路由及函数日志。");
-  if (!validResult(payload) || payload.symbol !== input.symbol || payload.style !== input.style) {
+  if (!validResult(payload)) {
     const requestId = text(payload.requestId) ? `，请求编号 ${payload.requestId}` : "";
     throw new Error(`交易信号响应已返回，但未通过网页的分析结果校验。请核对返回结构与网页版本${requestId}。`);
   }

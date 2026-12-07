@@ -107,6 +107,93 @@ test("signal history stores one immutable snapshot and paginates summaries witho
   assert.deepEqual((await call("get", { analysisId: result.analysisId })).result, result);
 });
 
+function memoryContent() {
+  const objects = new Map();
+  return {
+    objects,
+    async putJsonOnce(path, value) {
+      if (objects.has(path) && JSON.stringify(objects.get(path)) !== JSON.stringify(value)) {
+        throw Object.assign(new Error("exists"), { statusCode: 409, code: "RESOURCE_EXISTS" });
+      }
+      objects.set(path, structuredClone(value));
+    },
+    async readJson(path, { missing } = {}) {
+      return structuredClone(objects.has(path) ? objects.get(path) : missing);
+    },
+    async listJsonPaths(prefix, { cursor, limit }) {
+      const paths = [...objects.keys()].filter(path => path.startsWith(prefix) && (!cursor || path > cursor)).sort();
+      return { paths: paths.slice(0, limit), nextCursor: paths.length > limit ? paths[limit - 1] : null };
+    },
+  };
+}
+
+function spotDecision(id = "bea1cf13-c725-4786-a06c-ec6d42ea890c") {
+  const at = Date.UTC(2026, 11, 7, 0, 3, 30);
+  return {
+    schemaVersion: 5, analysisId: id, requestId: "request", codeVersion: "commit", symbol: "BTCUSDT", venue: "binance-spot", status: "candidate",
+    lockedDecision: { targetPos: 0.785, executeWeight: 0.785, gateOn: true, h1Pos: 0.8, s: 1, volf: 0.318,
+      moms: { d14: 1, d30: 1, d60: 1 }, ret60: 0.2, aboveMa200: true, asOfDay: "2026-12-06",
+      fillAt: "2026-12-07T00:01:00.000Z", reason: "ok", catchUp: false },
+    decision: { modelStatus: "candidate", modelDirection: "long", modelSummary: "紧门控打开，按 H1_lo_25 目标权重持有 BTC 现货。",
+      reasons: [{ code: "target", message: "紧门控打开，按 H1_lo_25 目标权重持有 BTC 现货。" }] },
+    opportunity: { direction: "long", status: "candidate", title: "BTC 现货目标权重", summary: "紧门控打开，按 H1_lo_25 目标权重持有 BTC 现货。",
+      entry: null, stopLoss: null, targets: [], rewardRisk: [], triggerConditions: [], invalidationConditions: [],
+      evidence: [{ metric: "locked-tight-gate", reason: "规则" }], counterarguments: ["样本外统计不是实盘收益承诺。"],
+      expiredReasons: [], triggerVerified: false, priceReference: "spotLast" },
+    market: { asOf: at, asOfDay: "2026-12-06", lastClose: 100000, latestPrice: 100100, source: "rest" },
+    timing: { requestedAt: at - 500, completedAt: at, totalMs: 500, validUntil: Date.UTC(2026, 11, 8, 0, 1) },
+    model: { name: "locked-tight-gate", promptVersion: "tight-and-gate-h1-lo-25", inputTokens: null, outputTokens: null },
+    notes: ["自动策略是锁定的纯价格日频规则。"],
+  };
+}
+
+test("schema 5 spot decisions can be saved and the signal archive supplies rebalance outcomes", async () => {
+  const contentStore = memoryContent();
+  const call = (route, body = {}, now = Date.UTC(2026, 11, 7, 0, 4)) => handleMarketSignalHistory({
+    route: `trading/signals/${route}`, body, user: { role: "owner" }, config: { privateRoot: "/private" }, contentStore, now,
+  });
+  const result = spotDecision();
+  const futures = structuredClone(result);
+  futures.opportunity.priceReference = "markPrice";
+  futures.market.latestQuote = { price: 1, time: result.timing.completedAt };
+  await assert.rejects(call("save", { result: futures }), { code: "INVALID_SIGNAL_HISTORY" });
+  futures.opportunity.priceReference = "spotLast";
+  delete futures.market.latestQuote;
+  futures.market.chart = [];
+  await assert.rejects(call("save", { result: futures }), { code: "INVALID_SIGNAL_HISTORY" });
+  assert.deepEqual(await call("save", { result }), { analysisId: result.analysisId });
+  const saved = await call("get", { analysisId: result.analysisId });
+  assert.equal(saved.result.schemaVersion, 5);
+  assert.equal(saved.result.lockedDecision.executeWeight, 0.785);
+  assert.equal(saved.reviews, undefined);
+  const listed = await call("list");
+  assert.equal(listed.entries[0].schemaVersion, 5);
+  assert.equal(listed.entries[0].targetPos, 0.785);
+  assert.equal(listed.entries[0].style, undefined);
+  const root = "/private/.trading/owner/market-signals/records/trade-results/v1";
+  const archived = {
+    schemaVersion: 1, recordType: "decision", analysisId: result.analysisId, requestId: "fc", recordedAt: result.timing.completedAt,
+    source: "automatic", symbol: "BTCUSDT", venue: "binance-spot", status: "candidate", lockedDecision: result.lockedDecision,
+    decision: result.decision, market: result.market, codeVersion: "commit",
+    model: { name: "locked-tight-gate", promptVersion: "tight-and-gate-h1-lo-25" },
+  };
+  await contentStore.putJsonOnce(`${root}/decisions/${result.analysisId}.json`, archived);
+  await contentStore.putJsonOnce(`${root}/outcomes/${result.analysisId}/rebalance.json`, {
+    schemaVersion: 1, recordType: "outcome", analysisId: result.analysisId, asOfDay: "2026-12-06", status: "submitted",
+    code: "SUBMITTED", executeWeight: 0.785, side: "BUY", amount: "7850.00", clientId: `ltg${"ab".repeat(16)}`,
+    order: { status: "FILLED", clientId: "ignored", executedQty: "0.0785", quoteQty: "7850.00" },
+  });
+  const timeline = await call("decisions");
+  assert.equal(timeline.truncated, false);
+  assert.equal(timeline.entries.length, 1);
+  assert.equal(timeline.entries[0].source, "automatic");
+  assert.equal(timeline.entries[0].outcome.side, "BUY");
+  assert.equal(timeline.entries[0].outcome.amount, "7850.00");
+  assert.equal(timeline.entries[0].outcome.order.quoteQty, "7850.00");
+  assert.equal(timeline.entries[0].lockedDecision.reason, "ok");
+  await assert.rejects(call("decisions", { cursor: "x" }), { code: "INVALID_SIGNAL_HISTORY" });
+});
+
 test("private content store can overwrite server-owned assessment results", async () => {
   const client = fakeOssClient();
   const store = await createPrivateResourceContentStore({

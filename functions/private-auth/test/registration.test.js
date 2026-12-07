@@ -425,7 +425,7 @@ test("analysis history routes require the owner session before touching OSS", as
   const h = harness({ contentStore: { async listJsonPaths() { lists++; return { paths: [], nextCursor: null }; } } });
   const owner = await h.register(await h.admin("bootstrap"));
   const member = await h.register(await h.admin("invite"));
-  for (const route of ["trading/signals/list", "trading/signals/get", "trading/signals/save"]) {
+  for (const route of ["trading/signals/list", "trading/signals/get", "trading/signals/save", "trading/signals/decisions"]) {
     assert.equal((await h.call(route)).statusCode, 401);
     assert.equal((await h.call(route, member)).statusCode, 403);
     assert.equal((await h.call(route, { ...owner, csrf: "wrong" })).statusCode, 403);

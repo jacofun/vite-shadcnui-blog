@@ -404,7 +404,7 @@ function routeName(path, cookiePath, persistent = false) {
     "clipboard/get", "clipboard/save", "clipboard/delete",
     "just-write/list", "just-write/save", "just-write/delete", "just-write/teach",
     "trading/list", "trading/get", "trading/save", "trading/confirm", "trading/revise",
-    "trading/signals/save", "trading/signals/list", "trading/signals/get",
+    "trading/signals/save", "trading/signals/list", "trading/signals/get", "trading/signals/decisions",
     "trading/execution/add", "trading/execution/update", "trading/skip", "trading/review",
     "trading/binance/token", "trading/binance/order-token", "trading/binance/list", "trading/binance/preview", "trading/binance/import", "trading/image/init", "trading/image/complete", "trading/ai/parse", "trading/ai/apply",
     "assessment/grade", "assessment/result", "assessment/ask",
