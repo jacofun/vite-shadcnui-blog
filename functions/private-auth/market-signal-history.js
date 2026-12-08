@@ -221,10 +221,16 @@ async function listSpotDecisions(contentStore, root) {
   return { entries, truncated: truncated || paths.length > 100 };
 }
 
-export async function handleMarketSignalHistory({ route, body, user, config, contentStore, now = Date.now() }) {
+export async function handleMarketSignalHistory({ route, body, user, config, contentStore, archiveStore = null, now = Date.now() }) {
   if (user.role !== "owner") throw new TradeError(403, "MISSING_PERMISSION", "分析历史仅限站点所有者。");
-  if (!contentStore) throw new TradeError(503, "CONTENT_STORE_UNAVAILABLE", "分析历史存储暂不可用。");
   const root = signalHistoryRoot(config.privateRoot);
+  if (route === "trading/signals/decisions") {
+    if (Object.keys(body || {}).length) invalid();
+    const store = archiveStore || contentStore;
+    if (!store) throw new TradeError(503, "CONTENT_STORE_UNAVAILABLE", "分析历史存储暂不可用。");
+    return listSpotDecisions(store, root);
+  }
+  if (!contentStore) throw new TradeError(503, "CONTENT_STORE_UNAVAILABLE", "分析历史存储暂不可用。");
   if (route === "trading/signals/save") {
     validateResult(body.result);
     const result = { ...body.result };
@@ -303,10 +309,6 @@ export async function handleMarketSignalHistory({ route, body, user, config, con
       }
     }));
     return { entries, nextCursor };
-  }
-  if (route === "trading/signals/decisions") {
-    if (Object.keys(body || {}).length) invalid();
-    return listSpotDecisions(contentStore, root);
   }
   throw new TradeError(404, "NOT_FOUND", "分析历史接口不存在。");
 }

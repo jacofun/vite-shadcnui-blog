@@ -74,7 +74,7 @@ jobs:
           cp "${SOURCE_DIR}/trading.js" "${PACKAGE_DIR}/trading.js"
           cp "${SOURCE_DIR}/trading-ai.js" "${PACKAGE_DIR}/trading-ai.js"
           cp "${SOURCE_DIR}/trading-ai-store.js" "${PACKAGE_DIR}/trading-ai-store.js"
-          for module in market-signal-history market-research-contract market-signal-review market-signal-review-timer; do
+          for module in market-signal-history market-research-contract market-signal-review market-signal-review-timer signal-archive-store; do
             cp "${SOURCE_DIR}/${module}.js" "${PACKAGE_DIR}/${module}.js"
           done
           cp "${SOURCE_DIR}/package.json" "${PACKAGE_DIR}/package.json"
@@ -83,7 +83,7 @@ jobs:
 
           (
             cd "${PACKAGE_DIR}"
-            zip -q -r "${ZIP_PATH}" binance-import.js trading-decimal.js server.js index.js publishing.js public-publishing.js trading.js trading-ai.js trading-ai-store.js market-signal-history.js market-research-contract.js market-signal-review.js market-signal-review-timer.js binance-sync-token.js package.json package-lock.json node_modules
+            zip -q -r "${ZIP_PATH}" binance-import.js trading-decimal.js server.js index.js publishing.js public-publishing.js trading.js trading-ai.js trading-ai-store.js market-signal-history.js market-research-contract.js market-signal-review.js market-signal-review-timer.js signal-archive-store.js binance-sync-token.js package.json package-lock.json node_modules
           )
 
           unzip -t "${ZIP_PATH}" >/dev/null
@@ -95,7 +95,7 @@ jobs:
           unzip -Z1 "${ZIP_PATH}" | grep -Fx 'trading.js' >/dev/null
           unzip -Z1 "${ZIP_PATH}" | grep -Fx 'trading-ai.js' >/dev/null
           unzip -Z1 "${ZIP_PATH}" | grep -Fx 'trading-ai-store.js' >/dev/null
-          for module in market-signal-history market-research-contract market-signal-review market-signal-review-timer; do
+          for module in market-signal-history market-research-contract market-signal-review market-signal-review-timer signal-archive-store; do
             unzip -Z1 "${ZIP_PATH}" | grep -Fx "${module}.js" >/dev/null
           done
           unzip -Z1 "${ZIP_PATH}" | grep -E '^node_modules/' >/dev/null

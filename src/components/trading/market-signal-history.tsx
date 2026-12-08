@@ -98,7 +98,7 @@ export default function MarketSignalHistory({ session, revision }: { session: Pr
     <div className={detailId ? "min-w-0 space-y-4 lg:border-r lg:border-white/10 lg:pr-4" : "space-y-4"}>
       <div>
         <h3 className="text-base font-semibold text-white">每日决策</h3>
-        <p className="mt-1 text-xs leading-6 text-slate-500">来自信号函数写在同一私有归档里的 decisions 与 rebalance.json。旧的合约扫描记录只保留查阅。</p>
+        <p className="mt-1 text-xs leading-6 text-slate-500">来自信号函数写入的 decisions 与 rebalance.json。旧的合约扫描记录只保留查阅。</p>
       </div>
       {listBusy && <p role="status" className="text-sm text-slate-400">正在加载记录…</p>}
       {listError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-amber-200">

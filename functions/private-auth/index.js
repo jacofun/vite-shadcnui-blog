@@ -4,6 +4,7 @@ import { handlePublishing, PublishingError } from "./publishing.js";
 import { createPublicPublisher } from "./public-publishing.js";
 import { handleTrading, TradeError } from "./trading.js";
 import { handleMarketSignalHistory } from "./market-signal-history.js";
+import { createSignalArchiveStore } from "./signal-archive-store.js";
 import { parseTradingNarrative, TradingAiError } from "./trading-ai.js";
 import { applyAiTradingNarrative } from "./trading-ai-store.js";
 import {
@@ -417,6 +418,11 @@ function routeName(path, cookiePath, persistent = false) {
   );
   return knownRoutes.find((route) =>
     normalized === `/${route}` || normalized === `${apiPrefix}/${route}`);
+}
+
+async function signalArchiveForRoute(route, env, credentials, createArchiveStore) {
+  if (route !== "trading/signals/decisions") return null;
+  return createArchiveStore({ env, credentials });
 }
 
 async function handleBinanceRoute(args) {
@@ -2859,6 +2865,7 @@ export function createHandler({
   store,
   contentStore,
   binanceSource,
+  createArchiveStore = createSignalArchiveStore,
   fetchImpl = globalThis.fetch,
 } = {}) {
   return async function privateAuthHandler(input) {
@@ -2928,7 +2935,7 @@ export function createHandler({
           : contentStore;
         return await persistentRequest({
           request, route, config, store: persistentStore, contentStore: privateContentStore,
-          nowSeconds, randomBytesImpl, env, fetchImpl, binanceSource,
+          nowSeconds, randomBytesImpl, env, fetchImpl, binanceSource, createArchiveStore,
           generateAuthenticationOptionsImpl, verifyAuthenticationResponseImpl,
           generateRegistrationOptionsImpl, verifyRegistrationResponseImpl,
         });
@@ -3054,7 +3061,10 @@ export function createHandler({
             randomBytesImpl, env, fetchImpl, signal: request.signal,
           })
           : route.startsWith("trading/signals/")
-          ? await handleMarketSignalHistory({ route, body, user, config, contentStore: privateContentStore })
+          ? await handleMarketSignalHistory({
+            route, body, user, config, contentStore: privateContentStore,
+            archiveStore: await signalArchiveForRoute(route, env, request.credentials, createArchiveStore),
+          })
           : route.startsWith("trading/")
           ? await handleTrading({
             route, body, user, config, contentStore: privateContentStore, nowSeconds, randomBytesImpl,
@@ -3497,7 +3507,7 @@ function revokeUser(state, user) {
 async function persistentRequest(options) {
   const {
     request, route, config, store, contentStore, nowSeconds, randomBytesImpl,
-    env, fetchImpl, binanceSource,
+    env, fetchImpl, binanceSource, createArchiveStore = createSignalArchiveStore,
     generateAuthenticationOptionsImpl, verifyAuthenticationResponseImpl,
     generateRegistrationOptionsImpl, verifyRegistrationResponseImpl,
   } = options;
@@ -3768,7 +3778,10 @@ async function persistentRequest(options) {
     }));
   }
   if (route.startsWith("trading/signals/")) {
-    return jsonResponse(config, 200, await handleMarketSignalHistory({ route, body, user, config, contentStore }));
+    return jsonResponse(config, 200, await handleMarketSignalHistory({
+      route, body, user, config, contentStore,
+      archiveStore: await signalArchiveForRoute(route, env, request.credentials, createArchiveStore),
+    }));
   }
   if (route.startsWith("trading/")) {
     return jsonResponse(config, 200, await handleTrading({

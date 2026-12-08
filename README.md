@@ -127,3 +127,5 @@ pnpm check
 ## 交易日志自动扫描
 
 站点所有者可在交易日志的「自动扫描」页查看 BTCUSDT 收盘评估和历史扫描。可以跨页勾选已有决策日志的记录，或按北京时间选择最多 7 天的区间，并复制导出的分析编号清单链接。列表与导出复用现有站点登录和币安同步短期凭证，走信号函数的 POST `/trade/api/signal/scans`。[信号函数说明](https://github.com/jacofun/binance-market-signal#btcusdt-定时-m1m2-分析)
+
+交易日志「每日决策」读取信号函数写入的 decision 与 rebalance 对象。网站函数可以单独配置 `SIGNAL_ARCHIVE_OSS_BUCKET` 和 `SIGNAL_ARCHIVE_OSS_REGION`（可选 `SIGNAL_ARCHIVE_OSS_ENDPOINT`），指向信号函数的归档 `OSS_CONTENT_BUCKET` 与地域，不必与本站 `OSS_CONTENT_BUCKET` 相同。未配置时仍从本站私有内容 Bucket 读取。`PRIVATE_RESOURCE_ROOT` 必须与信号函数一致。变量、权限，以及把已写在旧 `OSS_BUCKET` 里的对象复制到归档桶的说明，见 [私有鉴权 README](functions/private-auth/README.md#market-signal-history)。

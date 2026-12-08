@@ -194,6 +194,47 @@ test("schema 5 spot decisions can be saved and the signal archive supplies rebal
   await assert.rejects(call("decisions", { cursor: "x" }), { code: "INVALID_SIGNAL_HISTORY" });
 });
 
+test("configured signal archive is the decisions source and website saves stay on the content store", async () => {
+  const contentStore = memoryContent();
+  const archiveStore = memoryContent();
+  const now = Date.UTC(2026, 11, 7, 0, 4);
+  const call = (route, body = {}, stores = { contentStore, archiveStore }) => handleMarketSignalHistory({
+    route: `trading/signals/${route}`, body, user: { role: "owner" }, config: { privateRoot: "/private" }, now, ...stores,
+  });
+  const result = spotDecision();
+  assert.deepEqual(await call("save", { result }), { analysisId: result.analysisId });
+  assert.equal(archiveStore.objects.size, 0);
+  assert.ok([...contentStore.objects.keys()].some((path) => path.endsWith(`/records/${result.analysisId}.json`)));
+  assert.deepEqual(await call("decisions"), { entries: [], truncated: false });
+  const root = "/private/.trading/owner/market-signals/records/trade-results/v1";
+  const contentId = "11111111-1111-4111-8111-111111111111";
+  const archiveId = "22222222-2222-4222-8222-222222222222";
+  const archived = (analysisId) => ({
+    schemaVersion: 1, recordType: "decision", analysisId, requestId: "fc", recordedAt: result.timing.completedAt,
+    source: "automatic", symbol: "BTCUSDT", venue: "binance-spot", status: "candidate", lockedDecision: result.lockedDecision,
+    decision: result.decision, market: result.market, codeVersion: "commit",
+    model: { name: "locked-tight-gate", promptVersion: "tight-and-gate-h1-lo-25" },
+  });
+  await contentStore.putJsonOnce(`${root}/decisions/${contentId}.json`, archived(contentId));
+  assert.deepEqual(await call("decisions"), { entries: [], truncated: false });
+  await archiveStore.putJsonOnce(`${root}/decisions/${archiveId}.json`, archived(archiveId));
+  await archiveStore.putJsonOnce(`${root}/outcomes/${archiveId}/rebalance.json`, {
+    status: "submitted", code: "SUBMITTED", executeWeight: 0.785, side: "BUY", amount: "7850.00",
+    order: { status: "FILLED", executedQty: "0.0785", quoteQty: "7850.00" },
+  });
+  const timeline = await call("decisions");
+  assert.equal(timeline.entries.length, 1);
+  assert.equal(timeline.entries[0].analysisId, archiveId);
+  assert.equal(timeline.entries[0].outcome.side, "BUY");
+  const listed = await call("list");
+  assert.equal(listed.entries[0].analysisId, result.analysisId);
+  assert.equal(listed.entries[0].source, "website");
+  const fallback = await call("decisions", {}, { contentStore, archiveStore: null });
+  assert.equal(fallback.entries.length, 1);
+  assert.equal(fallback.entries[0].analysisId, contentId);
+  assert.equal(fallback.entries[0].outcome, null);
+});
+
 test("private content store can overwrite server-owned assessment results", async () => {
   const client = fakeOssClient();
   const store = await createPrivateResourceContentStore({

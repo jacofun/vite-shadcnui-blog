@@ -33,12 +33,12 @@ function memoryStore() {
   return { store, conflict: (count) => { conflicts = count; }, dropRegistration: () => { dropRegistration = true; } };
 }
 
-function harness({ real = false, storage = memoryStore(), tokenEnv = {}, contentStore } = {}) {
+function harness({ real = false, storage = memoryStore(), tokenEnv = {}, contentStore, createArchiveStore } = {}) {
   let time = START;
   let fail = false;
   const store = storage.store;
   const handler = createHandler({
-    env: { ...env, ...tokenEnv }, store, contentStore, now: () => time,
+    env: { ...env, ...tokenEnv }, store, contentStore, createArchiveStore, now: () => time,
     ...(!real ? {
       generateRegistrationOptionsImpl: async (options) => ({ challenge: randomBytes(32).toString("base64url"), user: { id: Buffer.from(options.userID).toString("base64url") } }),
       generateAuthenticationOptionsImpl: async (options) => {
@@ -56,8 +56,8 @@ function harness({ real = false, storage = memoryStore(), tokenEnv = {}, content
       verifyAuthenticationResponseImpl: async () => ({ verified: !fail, authenticationInfo: { userVerified: !fail, newCounter: 0 } }),
     } : {}),
   });
-  const call = (path, { body = {}, cookies = [], csrf, method = "POST", origin = env.WEBAUTHN_ORIGIN, ip } = {}) => handler({
-    method, path: `/api/private-auth/${path}`, sourceIp: ip,
+  const call = (path, { body = {}, cookies = [], csrf, method = "POST", origin = env.WEBAUTHN_ORIGIN, ip, credentials } = {}) => handler({
+    method, path: `/api/private-auth/${path}`, sourceIp: ip, credentials,
     headers: { origin, cookie: cookies.join("; "), "x-csrf-token": csrf },
     body: JSON.stringify(body),
   });
@@ -435,4 +435,78 @@ test("analysis history routes require the owner session before touching OSS", as
   assert.equal(result.statusCode, 200, result.body);
   assert.deepEqual(json(result), { entries: [], nextCursor: null });
   assert.equal(lists, 1);
+});
+
+function decisionJsonStore() {
+  const objects = new Map();
+  return {
+    async putJsonOnce(path, value) { objects.set(path, structuredClone(value)); },
+    async readJson(path, { missing } = {}) {
+      return structuredClone(objects.has(path) ? objects.get(path) : missing);
+    },
+    async listJsonPaths(prefix) {
+      return { paths: [...objects.keys()].filter((path) => path.startsWith(prefix)).sort(), nextCursor: null };
+    },
+  };
+}
+
+function archivedDecision(analysisId) {
+  const recordedAt = Date.UTC(2026, 11, 7, 0, 3, 30);
+  return {
+    schemaVersion: 1, recordType: "decision", analysisId, requestId: "fc", recordedAt,
+    source: "automatic", symbol: "BTCUSDT", venue: "binance-spot", status: "candidate",
+    lockedDecision: { targetPos: 0.785, executeWeight: 0.785, gateOn: true, h1Pos: 0.8, s: 1, volf: 0.318,
+      moms: { d14: 1, d30: 1, d60: 1 }, ret60: 0.2, aboveMa200: true, asOfDay: "2026-12-06",
+      fillAt: "2026-12-07T00:01:00.000Z", reason: "ok", catchUp: false },
+    decision: { modelStatus: "candidate", modelDirection: "long", modelSummary: "紧门控打开，按 H1_lo_25 目标权重持有 BTC 现货。",
+      reasons: [{ code: "target", message: "紧门控打开，按 H1_lo_25 目标权重持有 BTC 现货。" }] },
+    market: { asOf: recordedAt, asOfDay: "2026-12-06", lastClose: 100000, latestPrice: 100100 },
+    codeVersion: "commit", model: { name: "locked-tight-gate", promptVersion: "tight-and-gate-h1-lo-25" },
+  };
+}
+
+test("persistent sessions read signal decisions from the archive bucket when configured", async () => {
+  const contentId = "11111111-1111-4111-8111-111111111111";
+  const archiveId = "22222222-2222-4222-8222-222222222222";
+  const root = "/private/.trading/owner/market-signals/records/trade-results/v1";
+  const contentStore = decisionJsonStore();
+  const archiveStore = decisionJsonStore();
+  const archivePrefixes = [];
+  const listingArchive = {
+    async putJsonOnce(path, value) { return archiveStore.putJsonOnce(path, value); },
+    async readJson(path, options) { return archiveStore.readJson(path, options); },
+    async listJsonPaths(prefix) {
+      archivePrefixes.push(prefix);
+      if (prefix.includes("/index/")) throw new Error("archive store used for website history");
+      return archiveStore.listJsonPaths(prefix);
+    },
+  };
+  await contentStore.putJsonOnce(`${root}/decisions/${contentId}.json`, archivedDecision(contentId));
+  await listingArchive.putJsonOnce(`${root}/decisions/${archiveId}.json`, archivedDecision(archiveId));
+  await listingArchive.putJsonOnce(`${root}/outcomes/${archiveId}/rebalance.json`, { status: "skipped", code: "FLAT" });
+  const unset = harness({ contentStore });
+  const unsetOwner = await unset.register(await unset.admin("bootstrap"));
+  const fallback = await unset.call("trading/signals/decisions", unsetOwner);
+  assert.equal(fallback.statusCode, 200, fallback.body);
+  assert.equal(json(fallback).entries[0].analysisId, contentId);
+  assert.equal(json(fallback).entries[0].outcome, null);
+  let seen;
+  const configured = harness({
+    contentStore, tokenEnv: { SIGNAL_ARCHIVE_OSS_BUCKET: "signal-archive", SIGNAL_ARCHIVE_OSS_REGION: "cn-hongkong", OSS_CONTENT_BUCKET: "website-private" },
+    createArchiveStore: async (args) => { seen = args; return listingArchive; },
+  });
+  const owner = await configured.register(await configured.admin("bootstrap"));
+  const credentials = { accessKeyId: "fc-id", accessKeySecret: "fc-secret", securityToken: "fc-token" };
+  const timeline = await configured.call("trading/signals/decisions", { ...owner, credentials });
+  assert.equal(timeline.statusCode, 200, timeline.body);
+  assert.equal(json(timeline).entries.length, 1);
+  assert.equal(json(timeline).entries[0].analysisId, archiveId);
+  assert.equal(json(timeline).entries[0].outcome.code, "FLAT");
+  assert.equal(seen.env.SIGNAL_ARCHIVE_OSS_BUCKET, "signal-archive");
+  assert.equal(seen.env.OSS_CONTENT_BUCKET, "website-private");
+  assert.equal(seen.credentials.securityToken, "fc-token");
+  const listed = await configured.call("trading/signals/list", owner);
+  assert.equal(listed.statusCode, 200, listed.body);
+  assert.deepEqual(json(listed), { entries: [], nextCursor: null });
+  assert.deepEqual(archivePrefixes, [`${root}/decisions/`]);
 });

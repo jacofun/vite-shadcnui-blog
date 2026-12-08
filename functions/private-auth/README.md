@@ -193,9 +193,57 @@ and index updates use the internal endpoint. Configure the content bucket CORS r
 
 ### Market signal history
 
-The trading page saves a schema 5 BTCUSDT spot decision to owner-only `trading/signals/save`. `trading/signals/list` returns paginated summaries and `trading/signals/get` returns the original snapshot, including older schema 1 and 4 records as read-only history. `trading/signals/decisions` reads the signal service archive at `private/.trading/owner/market-signals/records/trade-results/v1/decisions/` and the matching `outcomes/<analysisId>/rebalance.json`. These routes use the existing session and CSRF checks. Website records and listing entries use write-once objects under `private/.trading/owner/market-signals/`, with retries keyed by `analysisId`.
+The trading page saves a schema 5 BTCUSDT spot decision to owner-only `trading/signals/save`. `trading/signals/list` returns paginated summaries and `trading/signals/get` returns the original snapshot, including older schema 1 and 4 records as read-only history. Those website records, including 「本站保存的决策」, stay in this function's private content bucket (`OSS_CONTENT_BUCKET`) under `${PRIVATE_RESOURCE_ROOT}/.trading/owner/market-signals/`. Writes are write-once and retries are keyed by `analysisId`. Allow `oss:ListObjects` on `private/.trading/owner/market-signals/index/` in that content bucket. Object read and write use the existing content-store credentials.
 
-Use the same private content bucket the signal service writes with `OSS_CONTENT_BUCKET` and `PRIVATE_RESOURCE_ROOT=/private`. Allow `oss:ListObjects` on `private/.trading/owner/market-signals/index/` and `private/.trading/owner/market-signals/records/trade-results/v1/`. Object read and write use the existing content-store credentials. Schema 5 decisions have no chart. The website does not submit spot orders; rebalance receipts appear only after the signal function's daily timer writes them.
+`trading/signals/decisions` is the 「每日决策」 timeline. It lists `.../records/trade-results/v1/decisions/<uuid>.json` and reads the matching `outcomes/<uuid>/rebalance.json`. These routes use the existing session and CSRF checks. The signal function's archive bucket does **not** have to equal this website's `OSS_CONTENT_BUCKET`.
+
+Set the following on the **website** Function Compute function (`fc-blog-authenticator-web`) when the signal function writes archives with its own `OSS_CONTENT_BUCKET` / `OSS_CONTENT_REGION`. Leave them unset to keep reading decisions from this function's `OSS_CONTENT_BUCKET`. Code deploys preserve existing function environment variables; set these in the function console. They are not GitHub Actions secrets.
+
+```text
+SIGNAL_ARCHIVE_OSS_BUCKET=<signal function OSS_CONTENT_BUCKET>
+SIGNAL_ARCHIVE_OSS_REGION=<signal function OSS_CONTENT_REGION>
+SIGNAL_ARCHIVE_OSS_ENDPOINT=https://oss-<region>.aliyuncs.com
+```
+
+`SIGNAL_ARCHIVE_OSS_REGION` accepts the signal function's value with or without the `oss-` prefix (`ap-southeast-1` or `oss-ap-southeast-1`). `SIGNAL_ARCHIVE_OSS_ENDPOINT` is optional. When omitted, reads use the public regional endpoint, for example `https://oss-ap-southeast-1.aliyuncs.com`. Set the internal origin only when this function can reach that bucket on the OSS internal network. A partial setting (bucket without region, or endpoint alone) fails the decisions route with `SIGNAL_ARCHIVE_CONFIG` and does not fall back to the content bucket. `trading/signals/save`, `list`, and `get` keep using `OSS_CONTENT_BUCKET`.
+
+Credentials are the content-store credentials: Function Compute role credentials on each request (`x-fc-access-key-id`, `x-fc-access-key-secret`, `x-fc-security-token`), or `ALIBABA_CLOUD_ACCESS_KEY_ID` / `ALIBABA_CLOUD_ACCESS_KEY_SECRET` and optional `ALIBABA_CLOUD_SECURITY_TOKEN` for local runs. Do not add a separate access key.
+
+`PRIVATE_RESOURCE_ROOT` (default `/private`) must equal the signal function's `PRIVATE_RESOURCE_ROOT`. Object keys are `${PRIVATE_RESOURCE_ROOT without the leading slash}/.trading/owner/market-signals/records/trade-results/v1/decisions/<uuid>.json` and `.../outcomes/<uuid>/rebalance.json`. With the default root that prefix is `private/.trading/owner/market-signals/...`.
+
+Grant the website function's RAM role, on the **archive** bucket:
+
+```json
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["oss:GetObject"],
+      "Resource": ["acs:oss:*:*:ARCHIVE_BUCKET/private/.trading/owner/market-signals/records/trade-results/v1/*"]
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["oss:ListObjects"],
+      "Resource": ["acs:oss:*:*:ARCHIVE_BUCKET"],
+      "Condition": {
+        "StringLike": {
+          "oss:Prefix": [
+            "private/.trading/owner/market-signals/records/trade-results/v1/decisions/",
+            "private/.trading/owner/market-signals/records/trade-results/v1/decisions/*"
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
+Replace `private` when `PRIVATE_RESOURCE_ROOT` is not `/private`. Append this to the existing role policy. A bucket in another account also needs a bucket policy for this role.
+
+Decisions already written by the signal function must live in that archive bucket. If they were written to the signal function's fallback `OSS_BUCKET` before `OSS_CONTENT_BUCKET` was set, copy `private/.trading/owner/market-signals/records/trade-results/v1/` into the archive bucket. This website does not migrate objects.
+
+Schema 5 decisions have no chart. The website does not submit spot orders; rebalance receipts appear only after the signal function's daily timer writes them. The deployment ZIP includes `signal-archive-store.js`.
 
 Because the bucket's `/fc` prefix is mounted at `/home/fc`, the default objects appear at:
 
@@ -449,7 +497,7 @@ P-256 WebAuthn verification. A real FC RAM role, internal OSS endpoint and devic
 must still be checked before production rollout.
 
 The function deployment workflow creates `fc-blog-authenticator-web.zip` with `server.js`,
-`index.js`, `publishing.js`, `public-publishing.js`, `package.json`, `package-lock.json` and production `node_modules` at the ZIP root. It
+`index.js`, `publishing.js`, `public-publishing.js`, `signal-archive-store.js`, `package.json`, `package-lock.json` and production `node_modules` at the ZIP root. It
 uploads the ZIP to the private content bucket under `functions/fc-cicd/`, then updates only the
 code of `fc-blog-authenticator-web`. Runtime secrets, operator scripts and tests are excluded from
 the artifact.
@@ -647,7 +695,7 @@ static manifest and media URLs anonymously; confirm your CDN cache rules separat
 | `OSS_CONTENT_ENDPOINT` | Bucket 所在地域的 HTTPS 公网 OSS 端点，例如 `https://oss-cn-beijing.aliyuncs.com` |
 | `OSS_CONTENT_PUBLIC_ENDPOINT` | 可选，按地域自动生成。填写时使用与 Bucket 一致的 HTTPS 公网 OSS 端点 |
 
-新事件函数仅需上述变量和 FC 执行角色。网站和分析函数继续使用已有变量。分析函数中的 `DASHSCOPE_MODEL=kimi-k3.1-pro`、JSON 模式和输出上限 4096 适用于 V4。
+新事件函数仅需上述变量和 FC 执行角色。网站的本站决策记录仍使用已有 `OSS_CONTENT_*`。网站「每日决策」若要读取信号函数单独的归档 Bucket，在网站 FC 配置 `SIGNAL_ARCHIVE_OSS_*`，见上文 Market signal history。复盘事件函数仍使用本表的内容 Bucket。分析函数中的 `DASHSCOPE_MODEL=kimi-k3.1-pro`、JSON 模式和输出上限 4096 适用于 V4。
 
 ### OSS 对象及权限
 
