@@ -95,11 +95,15 @@ export function buildHomeContent(
 export function selectHomeContent(
   items: HomeContent[],
   preferredHref?: string,
-  limit = 2,
+  limit = 4,
+  now = Date.now(),
 ) {
   const featured =
     items.find((item) => item.href === preferredHref) ||
-    items.find((item) => item.media.length > 0) ||
+    items.find((item) => {
+      const age = now - Date.parse(item.date);
+      return item.media.length > 0 && age >= 0 && age <= 30 * 86_400_000;
+    }) ||
     items[0];
   return {
     featured,

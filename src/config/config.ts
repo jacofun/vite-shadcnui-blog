@@ -95,8 +95,54 @@
 export default config;
 export const siteHome = {
   title: "彦骁的笔记",
-  description: "技术、AI，以及日常的记录。",
+  description: "记录我正在做的事情，以及做这些事情时产生的思考。",
   // Optional public note/journal route to pin as the homepage feature.
   featuredHref: undefined as string | undefined,
-  selectionLimit: 2,
+  selectionLimit: 4,
+  projects: [
+    {
+      name: "yanxiao.me",
+      tools: "React · Vite · OSS",
+      story: "长文用 Markdown，随手拍的照片直接从网页发布。两条发布路径，最后出现在同一个首页。",
+      slug: "a-year-inside-my-site",
+    },
+    {
+      name: "站内 AI 助手",
+      tools: "文章问答 · 流式输出",
+      story: "读到不明白的段落，可以留在文章里提问。开发时花了不少心思决定它应该读到哪些内容，以及什么时候该承认没有答案。",
+      slug: "ai-assistant-does-not-need-to-know-everything",
+    },
+    {
+      name: "英语听读练习",
+      tools: "6 Minute English · AI 批改",
+      story: "围绕同一段材料做听读、问答和简答练习。想弄清楚自己到底读懂了多少，就合上原文，用自己的话再讲一遍。",
+      slug: "how-ai-helps-me-study",
+    },
+    {
+      name: "Just Write",
+      tools: "英语随笔 · 草稿保存",
+      story: "先用英文写下一件小事，再看逐步返回的修改建议。这个小编辑器也让我重新考虑，离开页面时该怎样保护还没写完的句子。",
+      slug: "what-i-check-after-ai-codes",
+    },
+    {
+      name: "行情研究",
+      tools: "ClickHouse · TCN",
+      story: "用分钟数据重建模型当时能看到的行情，比较不同时间段的预测与结果。实验还在继续。",
+      slug: "direction-is-only-one-number",
+    },
+    {
+      name: "交易复盘",
+      tools: "行情快照 · 成交对账",
+      story: "把信号、委托和成交放回同一条时间线上。复盘时先看当时有哪些信息，再看后面的走势。",
+      slug: "direction-is-only-one-number",
+    },
+  ],
+  now: {
+    date: "2026-12-20",
+    topics: [
+      { title: "让 AI 读懂旧工程", description: "最近在给编程助手整理项目说明。先让它找到依赖版本的出处，读一条已有的调用链，再试着改代码。我想看看哪些约定值得写进文档，哪些交给测试来检查更省心。" },
+      { title: "从预测涨跌到验证策略", description: "用过去五年的比特币分钟数据做实验。现在最想弄清楚的是，换一段行情、计入手续费和滑点以后，模型筛出来的机会还剩多少。" },
+      { title: "用英语说眼前的事", description: "逛商场时，先试着用英语说出自己在做什么。哪句话卡住了，就记下来，看看还能怎么说。过几天换个场景再试一次。" },
+    ],
+  },
 };

@@ -244,6 +244,10 @@
   outline-offset: 5px;
   border-radius: 4px;
 }
+@media (min-width: 701px) {
+  .home-more-pages > a[href="/projects"],
+  .home-more-pages > a[href="/about"] { display: none; }
+}
 @media (max-width: 700px) {
   .site-header-shell { padding: 0 24px; }
   .site-layout {
@@ -260,6 +264,7 @@
     gap: 15px;
     font-size: 12px;
   }
+  .home-nav-projects,
   .home-nav-about {
     display: none;
   }

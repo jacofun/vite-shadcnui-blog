@@ -33,6 +33,7 @@ window.addEventListener("vite:preloadError", (event) => {
   window.location.reload();
 });
 
+const Projects = lazy(publicPageImports.projects);
 const About = lazy(publicPageImports.about);
 const Fragments = lazy(publicPageImports.fragments);
 const NoteDetail = lazy(publicPageImports.noteDetail);
@@ -70,6 +71,7 @@ const router = createBrowserRouter([
     element: <App />,
     children: [
       { index: true, element: <Home /> },
+      { path: "projects", element: lazyPage(<Projects />) },
       { path: "about", element: lazyPage(<About />) },
       { path: "fragments", element: lazyPage(<Fragments />) },
       { path: "now", element: lazyPage(<Now />) },
