@@ -1,4 +1,5 @@
 export const publicPageImports = {
+  projects: () => import("@/pages/projects.tsx"),
   about: () => import("@/pages/About.tsx"),
   fragments: () => import("@/pages/Fragments.tsx"),
   notes: () => import("@/pages/Notes.tsx"),
@@ -12,6 +13,7 @@ export const publicPageImports = {
 const prefetched = new Set<string>();
 
 function importerForPath(pathname: string): (() => Promise<unknown>) | undefined {
+  if (pathname === "/projects") return publicPageImports.projects;
   if (pathname === "/about") return publicPageImports.about;
   if (pathname === "/fragments") return publicPageImports.fragments;
   if (pathname === "/notes") return publicPageImports.notes;

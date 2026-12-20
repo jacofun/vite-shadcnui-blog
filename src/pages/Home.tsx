@@ -15,7 +15,7 @@ import "./Home.css";
 function ContentMeta({ item }: { item: HomeContent }) {
   return (
     <p className="home-content-meta">
-      {item.category}
+      <time dateTime={item.date}>{item.date.slice(0, 10)}</time> · {item.category}
       {item.readingMinutes
         ? ` · ${item.readingMinutes} 分钟`
         : item.media.some((media) => media.kind === "video")
@@ -47,7 +47,7 @@ function Featured({ item }: { item: HomeContent }) {
         />
         <div className="home-feature-shade" aria-hidden="true" />
         <div className="home-feature-copy">
-          <span className="home-eyebrow">{item.category}</span>
+          <span className="home-eyebrow">{item.category} · <time dateTime={item.date}>{item.date.slice(0, 10)}</time></span>
           <h1>{item.title}</h1>
           <div className="home-feature-bottom">
             <p>{item.summary}</p>
@@ -66,7 +66,7 @@ function Featured({ item }: { item: HomeContent }) {
       data-home-feature={video ? "video" : "text"}
     >
       <div className="home-feature-copy">
-        <span className="home-eyebrow">{item.category}</span>
+        <span className="home-eyebrow">{item.category} · <time dateTime={item.date}>{item.date.slice(0, 10)}</time></span>
         <h1>
           <Link to={item.href}>{item.title}</Link>
         </h1>
@@ -126,7 +126,7 @@ function LoadingFeatured() {
 function LoadingSelected() {
   return (
     <div className="home-selected-grid" aria-label="正在加载最近的内容" role="status">
-      {[0, 1].map((index) => (
+      {Array.from({ length: siteHome.selectionLimit }, (_, index) => (
         <div className="home-selected-item" key={index} aria-hidden="true">
           <span className="home-selected-image home-skeleton" />
           <div className="home-selected-copy">
@@ -229,6 +229,13 @@ export default function Home(): JSX.Element {
                 </div>
               </section>
             )}
+            <aside className="home-now" aria-label="近况与项目">
+              <Link to="/now">
+                <span>最近在做 · <time dateTime={siteHome.now.date}>{siteHome.now.date}</time></span>
+                <strong>{siteHome.now.topics.map((topic) => topic.title).join("　/　")}</strong>
+              </Link>
+              <Link to="/projects">浏览项目 <ArrowUpRight size={16} aria-hidden="true" /></Link>
+            </aside>
             {(!homeContentReady || selected.length > 0) && (
               <section
                 className="home-selection"

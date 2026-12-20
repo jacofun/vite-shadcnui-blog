@@ -14,13 +14,15 @@ import "./SiteHeader.css";
 const primaryNavigation = [
   { to: "/notes", label: "笔记" },
   { to: "/fragments", label: "碎片" },
+  { to: "/projects", label: "项目", className: "home-nav-projects" },
   { to: "/about", label: "关于", className: "home-nav-about" },
 ];
 
 const secondaryNavigation = [
+  { to: "/projects", label: "项目" },
   { to: "/about", label: "关于" },
   { to: "/now", label: "现在" },
-  { to: "/timeline", label: "时间线" },
+  { to: "/timeline", label: "时间轴" },
   { to: "/journal", label: "最新发布" },
   { to: "/resources", label: "私人资源" },
   { to: "/wedding", label: "婚礼纪念" },
