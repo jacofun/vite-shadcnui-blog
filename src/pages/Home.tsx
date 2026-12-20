@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useState, type JSX } from "react";
-import { ArrowRight, ArrowUpRight, Play, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Feather, Play, Sparkle, X } from "lucide-react";
 import { Helmet } from "react-helmet-async";
 import { Link, useOutletContext } from "react-router-dom";
 
@@ -12,16 +12,33 @@ import {
 } from "@/lib/homeContent";
 import "./Home.css";
 
-function ContentMeta({ item }: { item: HomeContent }) {
+// Two twisting families of Bézier curves share a vanishing point at the fold.
+const strands = Array.from({ length: 86 }, (_, i) => {
+  const t = i / 85;
+  const bend = Math.sin(t * Math.PI);
   return (
-    <p className="home-content-meta">
-      <time dateTime={item.date}>{item.date.slice(0, 10)}</time> · {item.category}
-      {item.readingMinutes
-        ? ` · ${item.readingMinutes} 分钟`
-        : item.media.some((media) => media.kind === "video")
-          ? " · 视频"
-          : ""}
-    </p>
+    <path key={i} d={`M ${-30 + t * 200} 460
+      C ${160 + t * 100} ${-50 + t * 560}, ${300 + t * 80} ${595 - t * 580}, ${464 - t * 26 + bend * 67} ${186 + t * 85}
+      S ${470 + t * 100} ${-40 + t * 240}, 875 ${-105 + t * 210}`} />
+  );
+});
+
+function Masthead() {
+  return (
+    <section className="journal-intro" aria-label="介绍">
+      <div>
+        <h1>{siteHome.greeting}</h1>
+        <p>{siteHome.interests}</p>
+        <div className="journal-intro-links">
+          <Link to="/about">关于我 <ArrowUpRight size={16} /></Link>
+          <Link to="/now">最近在做 <ArrowRight size={16} /></Link>
+        </div>
+      </div>
+      <svg viewBox="0 0 800 400" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor">
+        <g strokeWidth="1.05" opacity=".83">{strands}</g>
+        <g strokeWidth=".7" opacity=".44" transform="translate(135 -58) rotate(11 400 200)">{strands}</g>
+      </svg>
+    </section>
   );
 }
 
@@ -48,7 +65,7 @@ function Featured({ item }: { item: HomeContent }) {
         <div className="home-feature-shade" aria-hidden="true" />
         <div className="home-feature-copy">
           <span className="home-eyebrow">{item.category} · <time dateTime={item.date}>{item.date.slice(0, 10)}</time></span>
-          <h1>{item.title}</h1>
+          <h3>{item.title}</h3>
           <div className="home-feature-bottom">
             <p>{item.summary}</p>
             <span>
@@ -67,9 +84,9 @@ function Featured({ item }: { item: HomeContent }) {
     >
       <div className="home-feature-copy">
         <span className="home-eyebrow">{item.category} · <time dateTime={item.date}>{item.date.slice(0, 10)}</time></span>
-        <h1>
+        <h3>
           <Link to={item.href}>{item.title}</Link>
-        </h1>
+        </h3>
         {item.summary && <p className="home-feature-summary">{item.summary}</p>}
         <div className="home-feature-actions">
           {video && (
@@ -110,79 +127,23 @@ function Featured({ item }: { item: HomeContent }) {
   );
 }
 
-function LoadingFeatured() {
+function NoteLink({ item, index }: { item: HomeContent; index: number }) {
   return (
-    <section className="home-feature home-feature-loading" aria-label="正在加载首页推荐内容" role="status">
-      <div className="home-feature-loading-copy" aria-hidden="true">
-        <span className="home-skeleton home-skeleton-eyebrow" />
-        <span className="home-skeleton home-skeleton-title" />
-        <span className="home-skeleton home-skeleton-title-short" />
-        <span className="home-skeleton home-skeleton-description" />
-      </div>
-    </section>
-  );
-}
-
-function LoadingSelected() {
-  return (
-    <div className="home-selected-grid" aria-label="正在加载最近的内容" role="status">
-      {Array.from({ length: siteHome.selectionLimit }, (_, index) => (
-        <div className="home-selected-item" key={index} aria-hidden="true">
-          <span className="home-selected-image home-skeleton" />
-          <div className="home-selected-copy">
-            <span className="home-skeleton home-skeleton-selected-meta" />
-            <span className="home-skeleton home-skeleton-selected-title" />
-            <span className="home-skeleton home-skeleton-selected-title-short" />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Selected({ item }: { item: HomeContent }) {
-  const [failedImages, setFailedImages] = useState<string[]>([]);
-  const image = item.media.find(
-    (media) => media.kind === "image" && !failedImages.includes(media.url),
-  );
-  const video = item.media.some((media) => media.kind === "video");
-  return (
-    <Link
-      className={`home-selected-item ${image ? "has-image" : ""}`}
-      to={item.href}
-      data-home-selected
-    >
-      {image && (
-        <span className="home-selected-image">
-          <img
-            src={image.url}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            onError={() =>
-              setFailedImages((current) => [...current, image.url])
-            }
-          />
-          {video && (
-            <span className="home-selected-play">
-              <Play size={18} aria-hidden="true" />
-            </span>
-          )}
-        </span>
-      )}
-      <div className="home-selected-copy">
-        <ContentMeta item={item} />
-        <h3>{item.title}</h3>
-        {!image && item.summary && (
-          <p className="home-selected-summary">{item.summary}</p>
-        )}
-      </div>
-      <ArrowUpRight
-        className="home-selected-arrow"
-        size={17}
-        aria-hidden="true"
-      />
+    <Link to={item.href} className="journal-note" data-home-selected>
+      <span className="journal-number">{String(index + 1).padStart(2, "0")}</span>
+      <h3>{item.title}</h3>
+      <span className="journal-date"><time dateTime={item.date}>{item.date.slice(0, 10).replaceAll("-", ".")}</time> · {item.category}</span>
+      <ArrowUpRight size={17} aria-hidden="true" />
     </Link>
+  );
+}
+
+function SectionTitle({ title, to, label }: { title: string; to: string; label: string }) {
+  return (
+    <div className="journal-heading">
+      <h2>{title}</h2>
+      <Link to={to}>{label} <ArrowRight size={16} aria-hidden="true" /></Link>
+    </div>
   );
 }
 
@@ -196,6 +157,12 @@ export default function Home(): JSX.Element {
     siteHome.featuredHref,
     siteHome.selectionLimit,
   );
+  const showFeature = featured && (featured.media.length > 0 || featured.href === siteHome.featuredHref);
+  const latest = featured && !showFeature ? [featured, ...selected] : selected;
+  const photos = items.flatMap((item) => {
+    const image = item.media.find((asset) => asset.kind === "image");
+    return image && item.category === "影像碎片" && item !== featured ? [{ item, image }] : [];
+  }).slice(0, 6);
   return (
     <>
       <Helmet>
@@ -210,55 +177,56 @@ export default function Home(): JSX.Element {
       <div className="home-page">
         <div className="home-shell">
           <main className="home-main">
-            <div className="home-intro">
-              <p>{siteHome.description}</p>
-              <span>PERSONAL JOURNAL</span>
-            </div>
-            {!homeContentReady ? (
-              <LoadingFeatured />
-            ) : featured ? (
-              <Featured key={featured.key} item={featured} />
-            ) : (
-              <section className="home-feature home-feature-text">
-                <div className="home-feature-copy">
-                  <h1>{siteHome.title}</h1>
-                  <Link className="home-read-link" to="/notes">
-                    浏览笔记
-                    <ArrowUpRight size={17} aria-hidden="true" />
-                  </Link>
+            <Masthead />
+            <section className="journal-section">
+              <SectionTitle title="最新笔记" to="/notes" label="全部笔记" />
+              {!homeContentReady ? (
+                <div className="journal-grid journal-loading" role="status" aria-label="正在加载最新笔记">
+                  {Array.from({ length: 3 }, (_, index) => <div key={index} />)}
                 </div>
-              </section>
-            )}
-            <aside className="home-now" aria-label="近况与项目">
-              <Link to="/now">
-                <span>最近在做 · <time dateTime={siteHome.now.date}>{siteHome.now.date}</time></span>
-                <strong>{siteHome.now.topics.map((topic) => topic.title).join("　/　")}</strong>
-              </Link>
-              <Link to="/projects">浏览项目 <ArrowUpRight size={16} aria-hidden="true" /></Link>
-            </aside>
-            {(!homeContentReady || selected.length > 0) && (
-              <section
-                className="home-selection"
-                aria-labelledby="home-selection-heading"
-              >
-                <div className="home-section-heading">
-                  <h2 id="home-selection-heading">最近留下的</h2>
-                  {homeContentReady && (
-                    <Link to="/notes">
-                      全部笔记
-                      <ArrowRight size={15} aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-                {!homeContentReady ? <LoadingSelected /> : (
-                  <div className="home-selected-grid">
-                    {selected.map((item) => (
-                      <Selected key={item.key} item={item} />
-                    ))}
+              ) : (
+                <>
+                  {showFeature && <Featured key={featured.key} item={featured} />}
+                  <div className="journal-grid">
+                    {latest.slice(0, 3).map((item, index) => <NoteLink key={item.key} item={item} index={index} />)}
                   </div>
-                )}
+                  {latest.slice(3).map((item, i) => <NoteLink key={item.key} item={item} index={i + 3} />)}
+                </>
+              )}
+            </section>
+            <section className="journal-section">
+              <SectionTitle title="项目" to="/projects" label="全部项目" />
+              <div className="journal-pair">
+                {siteHome.projects.filter((project) => project.showcase).map((project) => (
+                  <Link key={project.slug} to={`/notes/${project.slug}`} aria-label={`阅读${project.name}的开发笔记`}>
+                    <span className="journal-icon" aria-hidden="true">{project.showcase === "editor" ? <Feather /> : <Sparkle fill="currentColor" />}</span>
+                    <div><h3>{project.name}</h3><p>{project.tools}</p></div>
+                    <ArrowUpRight size={18} aria-hidden="true" />
+                  </Link>
+                ))}
+              </div>
+            </section>
+            {photos.length > 0 && (
+              <section className="journal-section">
+                <SectionTitle title="生活碎片" to="/fragments" label="全部碎片" />
+                <div className="journal-strip">
+                  {photos.map(({ item, image }) => (
+                    <Link key={item.key} to={item.href}>
+                      <img src={image.url} loading="lazy" alt={image.alt} onError={(event) => { event.currentTarget.hidden = true; }} />
+                      {item.title}
+                    </Link>
+                  ))}
+                </div>
               </section>
             )}
+            <section className="journal-section">
+              <SectionTitle title="最近在做" to="/now" label={siteHome.now.date} />
+              <div className="journal-grid">
+                {siteHome.now.topics.map((topic) => (
+                  <div key={topic.title}><h3>{topic.title}</h3><p>{topic.description}</p></div>
+                ))}
+              </div>
+            </section>
           </main>
         </div>
       </div>

@@ -9,6 +9,21 @@ import { useFunctionHeartbeat } from "./hooks/useFunctionHeartbeat";
 import { ROUTE_NAVIGATION_CANCELLED_EVENT } from "./lib/routePrefetch";
 
 function App() {
+  const [night, setNight] = useState(() => {
+    try {
+      return localStorage.getItem("journal-theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+  const toggleTheme = () => {
+    setNight(!night);
+    try {
+      localStorage.setItem("journal-theme", night ? "light" : "dark");
+    } catch {
+      // Keep the current tab usable with storage disabled.
+    }
+  };
   const { pathname } = useLocation();
   useFunctionHeartbeat(pathname.startsWith("/resources") || pathname.startsWith("/auth"));
   const [readingProgress, setReadingProgress] = useState(0);
@@ -17,6 +32,12 @@ function App() {
   const isHome = pathname === "/";
   const showHeader = !isWedding;
   const { items, ready: homeContentReady } = useHomeContent(showHeader);
+  const publicPage = !isWedding && !/^\/(auth|resources|learning)(\/|$)/.test(pathname);
+  const theme = publicPage ? (night ? "night" : "paper") : undefined;
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    meta?.setAttribute("content", theme === "paper" ? "#fafaf8" : "#070a12");
+  }, [theme]);
   const showAiDisclaimer =
     showHeader && pathname.startsWith("/notes");
   const showFooter =
@@ -95,10 +116,10 @@ function App() {
   }, [showReadingProgress, pathname]);
 
   return (
-    <div className={`site-layout min-h-screen ${isWedding ? "bg-[#fff1ec]" : isHome ? "bg-[#0b1014]" : "bg-[#070a12]"}`}>
+    <div data-journal={theme} className={`site-layout min-h-screen ${isWedding ? "bg-[#fff1ec]" : isHome ? "bg-[#0b1014]" : "bg-[#070a12]"}`}>
       {showHeader && (
         <div className={isHome ? "relative z-[110]" : "sticky top-0 z-[110]"}>
-          <SiteHeader items={items} />
+          <SiteHeader items={items} night={night} onTheme={publicPage ? toggleTheme : undefined} />
           {showAiDisclaimer && <AiDisclaimer />}
           {routePending && (
             <div

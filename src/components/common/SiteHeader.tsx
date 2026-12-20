@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUpRight, Bot, MoreHorizontal, Search, X } from "lucide-react";
+import { ArrowUpRight, Bot, MoreHorizontal, Moon, Search, Sun, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import PublicAiAssistant from "@/components/common/PublicAiAssistant";
@@ -28,7 +28,7 @@ const secondaryNavigation = [
   { to: "/wedding", label: "婚礼纪念" },
 ];
 
-export default function SiteHeader({ items }: { items: HomeContent[] }) {
+export default function SiteHeader({ items, night, onTheme }: { items: HomeContent[]; night: boolean; onTheme?: () => void }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -89,7 +89,12 @@ export default function SiteHeader({ items }: { items: HomeContent[] }) {
       <div className="site-header-shell">
         <header className="home-header" data-site-header>
           <Link className="home-brand" to="/" aria-label={`${siteHome.title}首页`}>
-            {siteHome.title}
+            {onTheme && (
+              <svg className="yx" viewBox="0 0 52 30" fill="currentColor" aria-hidden="true">
+                <path d="M0 1h9l7 10 7-10h10L13 29H4l7-11zM25 1h9l18 28H42zM39 9l6-8h7L43 15zM21 29l8-11 4 6-4 5z" />
+              </svg>
+            )}
+            <span>{siteHome.title}</span>
           </Link>
           <nav className="home-nav" aria-label="主导航">
             {primaryNavigation.map((item) => (
@@ -209,6 +214,12 @@ export default function SiteHeader({ items }: { items: HomeContent[] }) {
                 </Dialog.Root>
               )}
             />
+            {onTheme && (
+              <button type="button" className="home-icon-button journal-theme" onClick={onTheme}
+                aria-label={night ? "切换到浅色模式" : "切换到深色模式"}>
+                {night ? <Sun size={18} /> : <Moon size={18} />}
+              </button>
+            )}
           </nav>
         </header>
       </div>

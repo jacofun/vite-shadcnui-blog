@@ -99,6 +99,8 @@ export const siteHome = {
   // Optional public note/journal route to pin as the homepage feature.
   featuredHref: undefined as string | undefined,
   selectionLimit: 4,
+  greeting: "你好，我是彦骁。",
+  interests: "软件开发、人工智能与数据分析。",
   projects: [
     {
       name: "yanxiao.me",
@@ -108,6 +110,7 @@ export const siteHome = {
     },
     {
       name: "站内 AI 助手",
+      showcase: "assistant",
       tools: "文章问答 · 流式输出",
       story: "读到不明白的段落，可以留在文章里提问。开发时花了不少心思决定它应该读到哪些内容，以及什么时候该承认没有答案。",
       slug: "ai-assistant-does-not-need-to-know-everything",
@@ -120,6 +123,7 @@ export const siteHome = {
     },
     {
       name: "Just Write",
+      showcase: "editor",
       tools: "在线编辑 · 草稿保存",
       story: "在同一页里编辑草稿、查看修改建议。最费心的细节是保存还没完成时，用户又输入了新的内容。",
       slug: "what-i-check-after-ai-codes",

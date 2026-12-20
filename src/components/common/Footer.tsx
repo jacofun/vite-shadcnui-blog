@@ -13,6 +13,12 @@ export default function Footer({ compact = false }: { compact?: boolean }): JSX.
           <Link className="text-xs font-semibold tracking-[0.14em] text-slate-300 transition hover:text-white" onClick={scrollToTop} to="/">
             YANXIAO.ME
           </Link>
+          {compact && <nav aria-label="页脚" className="mt-3 flex flex-wrap gap-4">
+            <Link to="/now">近况</Link>
+            <Link to="/timeline">时间轴</Link>
+            <a href="/feed.xml">RSS</a>
+            <Link to="/about">关于</Link>
+          </nav>}
           <p className="mt-2">© 2025-2026 彦骁的笔记</p>
         </div>
 
