@@ -10,7 +10,7 @@ export default function Projects() {
     <main className="min-h-screen bg-[#070a12] text-slate-100">
       <Helmet>
         <title>项目 · {siteHome.title}</title>
-        <meta name="description" content="个人网站、英语练习和量化研究工具的开发记录。" />
+        <meta name="description" content="个人网站、阅读写作工具和时序数据分析项目的开发记录。" />
         <link rel="canonical" href="https://yanxiao.me/projects/" />
       </Helmet>
       <div className="mx-auto max-w-4xl px-6 pt-16 pb-24 sm:px-8">

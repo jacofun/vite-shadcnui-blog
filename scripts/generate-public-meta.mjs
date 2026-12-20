@@ -134,7 +134,7 @@ const assistantContext = {
     summary: "技术、AI、金融市场，以及一些值得长期留下来的记录。",
     content: [
       "这是 yanxiao.me 的首页，记录彦骁在技术、AI、金融市场和日常生活中的思考。",
-      "项目页 /projects 介绍本站、英语练习和市场研究工具。近况在 /now，建站历程在 /timeline。",
+      "项目页 /projects 介绍本站、阅读写作工具和时序分析项目。近况在 /now，建站历程在 /timeline。",
       "首页最近更新的文章如下：",
       ...notes.slice(0, 8).map((note) =>
         `- ${note.title}（${note.updated || note.date}，${note.tags.join("、") || "未分类"}）：${note.summary}`),

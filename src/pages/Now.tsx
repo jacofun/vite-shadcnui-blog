@@ -12,7 +12,7 @@ export default function Now(): JSX.Element {
     <>
       <Helmet>
         <title>现在 · 彦骁的笔记</title>
-        <meta content="最近的编程助手实践、量化研究与英语练习。" name="description" />
+        <meta content="最近的编程助手实践、时序分析与编辑器设计。" name="description" />
         <link href="https://yanxiao.me/now/" rel="canonical" />
       </Helmet>
 
