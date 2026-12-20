@@ -151,7 +151,7 @@ function App() {
         </div>
       )}
       <Outlet context={{ items, homeContentReady }} />
-      {showFooter && <Footer compact={isHome} />}
+      {showFooter && <Footer compact={isHome} showCredits={publicPage} />}
     </div>
   );
 }

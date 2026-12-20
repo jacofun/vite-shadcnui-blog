@@ -5,7 +5,7 @@ const scrollToTop = () => {
   window.scrollTo({ top: 0, left: 0, behavior: "auto" });
 };
 
-export default function Footer({ compact = false }: { compact?: boolean }): JSX.Element {
+export default function Footer({ compact = false, showCredits = false }: { compact?: boolean; showCredits?: boolean }): JSX.Element {
   return (
     <footer className={`border-t border-white/10 ${compact ? "bg-[#0b1014]" : "bg-[#05070d]"} text-slate-400`}>
       <div className={`mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-6 text-xs ${compact ? "text-slate-500" : "text-slate-600"} sm:px-8 md:flex-row md:items-end md:justify-between lg:px-10`}>
@@ -20,6 +20,13 @@ export default function Footer({ compact = false }: { compact?: boolean }): JSX.
             <Link to="/about">关于</Link>
           </nav>}
           <p className="mt-2">© 2025-2026 彦骁的笔记</p>
+          {showCredits && (
+            <p className="mt-1 flex flex-col leading-5 lg:flex-row lg:gap-2">
+              <span>使用 <span className="font-medium text-slate-300">GPT-6.3 Astra</span> 构建</span>
+              <span aria-hidden="true" className="hidden lg:inline">·</span>
+              <span><span className="font-medium text-slate-300">阿里云</span>提供基础设施服务</span>
+            </p>
+          )}
         </div>
 
         <div className="flex max-w-2xl flex-col gap-2 md:items-end">
