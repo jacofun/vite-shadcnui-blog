@@ -1,0 +1,120 @@
+/* Palette lives on the public layout only. Private tools and the wedding retain their own styles. */
+[data-journal] {
+  --paper: #fafaf8;
+  --ink: #15171d;
+  --muted-ink: #555c68;
+  --accent-ink: #173ed5;
+  --rule: #cdd0d7;
+  --wash: #edf0fc;
+  --display: "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", STSong, SimSun, Georgia, serif;
+  --site-header-height: 76px;
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--paper);
+  font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+[data-journal="night"] {
+  --paper: #060e15;
+  --ink: #f1f6fa;
+  --muted-ink: #aebbc6;
+  --rule: #2a414f;
+  --accent-ink: #5fe6fe;
+  --wash: #102733;
+  --display: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color-scheme: dark;
+}
+[data-journal] .site-header {
+  --home-bg: var(--paper);
+  --home-text: var(--ink);
+  --home-muted: var(--ink);
+  --home-accent: var(--accent-ink);
+  --home-border: var(--rule);
+}
+[data-journal] .site-header-shell {
+  max-width: 1280px;
+  padding: 0 clamp(20px, 5vw, 60px);
+}
+[data-journal] .home-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  font: 700 20px/1.3 var(--display);
+}
+[data-journal] .yx { width: 44px; color: var(--accent-ink); }
+[data-journal] .home-brand span { padding-left: 16px; border-left: 1px solid var(--rule); }
+[data-journal] .home-nav { font-size: 15px; gap: clamp(10px,2.1vw,32px); }
+[data-journal] .home-nav > a[aria-current="page"] { box-shadow: inset 0 -2px var(--accent-ink); }
+[data-journal] .home-more-pages {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--rule);
+  box-shadow: 0 12px 36px #141d351a;
+  max-height: calc(100dvh - 96px);
+  overflow: auto;
+}
+[data-journal] .home-more-pages > a:hover, [data-journal] .home-icon-button:hover {
+  background: var(--wash);
+  color: var(--accent-ink);
+}
+[data-journal] :is(a,button):focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+[data-journal] .home-icon-button { cursor: pointer; }
+[data-journal] main, [data-journal] footer {
+  background-color: var(--paper);
+  color: var(--ink);
+  --color-slate-100: var(--ink);
+  --color-slate-200: var(--ink);
+  --color-slate-300: var(--ink);
+  --color-slate-400: var(--muted-ink);
+  --color-slate-500: var(--muted-ink);
+  --color-slate-600: var(--muted-ink);
+  --color-slate-700: var(--muted-ink);
+  --color-cyan-100: var(--accent-ink);
+  --color-cyan-200: var(--accent-ink);
+  --color-cyan-300: var(--accent-ink);
+  --color-violet-200: var(--accent-ink);
+  --color-violet-300: var(--accent-ink);
+  --color-violet-400: var(--accent-ink);
+}
+[data-journal="paper"] :is(main,footer) {
+  --color-white: var(--ink);
+  --color-slate-950: var(--paper);
+  --color-emerald-300: #087355;
+  --color-rose-200: #ac2544;
+}
+[data-journal] main :is([class*="bg-[#090d17]"],[class*="bg-[#05070d]"],[class*="bg-[#0d1220]"]) {
+  background-color: var(--wash);
+}
+[data-journal] main [aria-label="关闭图片预览"] { color: white; }
+[data-journal] main h1 { font-family: var(--display); text-wrap: balance; }
+[data-journal] main article header h1 { line-height: 1.38; }
+[data-journal] .note-content :is(p,ul,ol) { font-size: clamp(16px,1.25vw,18px); line-height: 2; }
+[data-journal] .note-content :is(h2,h3) { font-family: var(--display); scroll-margin-top: 125px; }
+[data-journal] .note-content blockquote { border-color: var(--accent-ink); }
+[data-journal] footer { border-color: var(--rule); }
+[data-journal] footer a:hover { color: var(--accent-ink); }
+@media (max-width: 740px) {
+  [data-journal] { --site-header-height: 64px; }
+  [data-journal] .home-header { gap: 8px; }
+  [data-journal] .home-brand { gap: 8px; font-size: 16px; }
+  [data-journal] .home-brand span { padding-left: 8px; }
+  [data-journal] .yx { width: 30px; }
+  [data-journal] .home-nav { gap: 6px; font-size: 13px; }
+  [data-journal] .home-nav > a { padding-inline: 4px; }
+  [data-journal] .home-icon-button { width: 34px; }
+}
+@media (max-width: 420px) {
+  [data-journal] .home-brand span { display: none; }
+  [data-journal] .yx { width: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-journal] .home-main *, [data-journal] .home-nav * { transition: none; animation: none; }
+}
+
+[data-journal] :is(.home-search-dialog, .home-video-dialog) { color-scheme: dark; }
+[data-journal] .home-nav > a { white-space: nowrap; }
+@media (min-width: 741px) {
+  [data-journal] .home-nav { gap: clamp(16px, 2.2vw, 30px); }
+  [data-journal] .home-header { justify-content: start; gap: clamp(28px, 6vw, 88px); }
+  [data-journal] .home-nav { flex: 1; }
+  [data-journal] .home-more { margin-left: auto; }
+}

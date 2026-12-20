@@ -10,6 +10,7 @@ import LegacyEnglishEpisodeRedirect from "./components/routing/LegacyEnglishEpis
 import { publicPageImports } from "./lib/routePrefetch.ts";
 import "./index.css";
 import Home from "./pages/Home.tsx";
+import "./journal.css";
 
 function restoreCleanRoute(): void {
   const url = new URL(window.location.href);
